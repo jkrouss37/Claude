@@ -1,0 +1,9 @@
+playerName,team,position,slot,playerId,owner,opponent,passYds,passYds_sd,passTD,passTD_sd,comp,comp_sd,att,att_sd,int,int_sd,rushYds,rushYds_sd,rushTD,rushTD_sd,car,car_sd,recYds,recYds_sd,recTD,recTD_sd,rec,rec_sd,tgt,tgt_sd,fumLost,fumLost_sd,longRec,longRec_sd,longRush,longRush_sd
+Dax Hollenbeck,NVA,QB,QB,demo-p:daxhollenbeck:qb,You,IRN,262,66,1.8,,23.1,4.6,34.8,5.9,0.7,,22,17,0.2,,4.3,,,,,,,,,,0.2,,,,11,6
+Tobin Vale,CST,RB,RB,demo-p:tobinvale:rb,You,MSA,,,,,,,,,,,78,31,0.62,,17.4,4.1,21,16,0.1,,2.8,,3.6,,0.1,,12,8,19,11
+Marcus Oyelle,PIK,RB,RB,demo-p:marcusoyelle:rb,You,HRB,,,,,,,,,,,54,27,0.4,,12.6,3.9,34,20,0.2,,4.4,,5.5,,0.1,,15,9,15,9
+Kez Arrowood,NVA,WR,WR,demo-p:kezarrowood:wr,You,IRN,,,,,,,,,,,,,,,,,58,30,0.42,,4.7,,7.3,,0.03,,25,12,,
+Jalen Thistle,MSA,WR,WR,demo-p:jalenthistle:wr,You,CST,,,,,,,,,,,,,,,,,74,34,0.5,,6.1,,8.9,,0.04,,27,12,,
+Rory Pemberline,HRB,TE,TE,demo-p:rorypemberline:te,You,PIK,,,,,,,,,,,,,,,,,47,24,0.38,,4.5,,6,,0.03,,19,9,,
+Silas Quarrant,IRN,WR,BN,demo-p:silasquarrant:wr,You,NVA,,,,,,,,,,,,,,,,,51,31,0.33,,3.6,,6.4,,0.03,,26,14,,
+Owen Brakefield,MSA,RB,BN,demo-p:owenbrakefield:rb,You,CST,,,,,,,,,,,41,24,0.3,,9.8,3.6,14,13,0.06,,1.9,,2.4,,0.06,,9,7,13,8

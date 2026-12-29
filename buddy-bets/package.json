@@ -1,0 +1,26 @@
+{
+  "name": "buddy-bets",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Private, friends-first fantasy football matchup simulator and challenge tracker.",
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "dev": "node scripts/serve.mjs --watch",
+    "build": "node scripts/build.mjs",
+    "preview": "node scripts/serve.mjs",
+    "typecheck": "tsc --noEmit",
+    "lint": "node scripts/lint.mjs",
+    "test": "tsx --test --test-reporter=spec tests/*.test.ts",
+    "test:e2e": "node e2e/run.mjs",
+    "check": "npm run typecheck && npm run lint && npm test && npm run build"
+  },
+  "dependencies": { "react": "19.2.8", "react-dom": "19.2.8" },
+  "devDependencies": {
+    "@types/node": "26.6.3",
+    "esbuild": "0.28.2",
+    "playwright": "1.63.0",
+    "tsx": "4.23.15",
+    "typescript": "6.0.3"
+  }
+}

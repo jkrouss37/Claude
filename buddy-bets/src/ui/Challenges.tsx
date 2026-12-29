@@ -1,0 +1,240 @@
+import { useEffect, useMemo, useState } from "react";
+import { accept, correct, decline, exportChallenge, importChallenge, lineSentence, neededFor, newId, open, settle, shareText, sideText, snapQ, tally, voidChallenge, wins } from "../domain/challenge.ts";
+import { COMPONENTS, getStat } from "../domain/stats.ts";
+import { type Challenge, type ChallengePlayer, type ChallengeStatus, type FinalLine } from "../domain/types.ts";
+import { dec, decStr, neg, signed } from "../engine/decimal.ts";
+import { formatOdds, formatProb } from "../engine/odds.ts";
+import { findPlayer, weekLine } from "../domain/nfl.ts";
+import { loadNfl } from "../providers/nfl.ts";
+import { needsMe, proposalText } from "../domain/remote.ts";
+import { act, useSocial } from "../net/social.ts";
+import { say, update, useApp } from "../state/store.ts";
+import { Split } from "./Board.tsx";
+import { Confirm, copy, Dialog, Face, Field, FileButton, fileSlug, go, Seg, Tag, TextOut, when } from "./bits.tsx";
+import { Empty } from "./Board.tsx";
+import { SendToBuddy, useTask } from "./Buddies.tsx";
+
+let request: { id: string; share: boolean } | null = null;
+const listeners = new Set<() => void>();
+export function openChallenge(id: string, share = false): void { request = { id, share }; listeners.forEach((f) => f()); }
+
+export function closeChallenge(): void { request = null; listeners.forEach((f) => f()); }
+
+export const STATUS_LABEL: Record<ChallengeStatus, string> = { draft: "Draft", open: "Open", accepted: "Accepted", settled: "Settled", push: "Push", void: "Void" };
+/** Shared challenges say whose move it is. */
+const label = (c: Challenge): string => {
+  if (!c.remote) return STATUS_LABEL[c.status];
+  if (needsMe(c)) return "Your move";
+  if (c.remote.state === "sent" || c.remote.proposal) return `Waiting on ${c.remote.buddy}`;
+  return c.remote.state === "declined" ? "Declined" : c.remote.state === "cancelled" ? "Taken back" : STATUS_LABEL[c.status];
+};
+const save = (c: Challenge) => update((s) => ({ ...s, challenges: s.challenges.map((x) => (x.id === c.id ? c : x)) }));
+const attempt = (f: () => Challenge, ok: string): boolean => { try { save(f()); say(ok); return true; } catch (e) { say((e as Error).message); return false; } };
+
+export function Challenges() {
+  const s = useApp();
+  const [status, setStatus] = useState<"all" | "live" | "done">("all");
+  const [cur, setCur] = useState<{ id: string; share: boolean } | null>(request);
+  const [paste, setPaste] = useState(false);
+  const [text, setText] = useState("");
+  const [err, setErr] = useState("");
+  useEffect(() => { const f = () => setCur(request); listeners.add(f); return () => { listeners.delete(f); }; }, []);
+  const close = () => { request = null; setCur(null); };
+  const bring = (t: string) => {
+    try {
+      const c = importChallenge(t);
+      const clash = s.challenges.find((x) => x.id === c.id);
+      if (clash && JSON.stringify({ ...clash, audit: 0 }) === JSON.stringify({ ...c, audit: 0 })) { setErr("You already have this challenge."); return; }
+      const n = clash ? { ...c, id: newId("c") } : c;
+      update((x) => ({ ...x, challenges: [n, ...x.challenges] }));
+      setPaste(false); setText(""); setErr("");
+      say(clash ? "Imported as a separate copy" : "Challenge imported");
+    } catch (e) { setErr((e as Error).message); setPaste(true); }
+  };
+  const social = useSocial();
+  const list = [...s.challenges].sort((x, y) => Number(needsMe(y)) - Number(needsMe(x))).filter((c) => status === "all" || (status === "live" ? ["draft", "open", "accepted"].includes(c.status) : ["settled", "push", "void"].includes(c.status)));
+  const c = cur && s.challenges.find((x) => x.id === cur.id);
+  if (c) return <Detail key={c.id} c={c} share={cur.share} onBack={close} />;
+  return (
+    <>
+      <div className="title-row"><h1>Challenges</h1><button type="button" onClick={() => go("buddies")}>Buddies{social.buddies.length ? ` (${social.buddies.length})` : ""}</button></div>
+      {s.challenges.length > 0 && <Seg label="Show" value={status} options={[["all", "All"], ["live", "In play"], ["done", "Finished"]]} onPick={setStatus} />}
+      {!s.challenges.length ? <Empty title="No challenges yet" body="Pick a matchup, set the line, and send it to a buddy." action="See matchups" onGo={() => go("matchups")} /> : !list.length ? <p>Nothing here with that filter.</p>
+        : <ul className="slips">{list.map((x) => <li key={x.id}><Slip c={x} onOpen={() => setCur({ id: x.id, share: false })} /></li>)}</ul>}
+      <div className="row"><button type="button" className="ghost" onClick={() => setPaste(true)}>Import a challenge</button></div>
+      {paste && <Dialog title="Import a challenge" onClose={() => { setPaste(false); setErr(""); }}><Field label="Challenge code" hint="Paste everything your friend sent, or choose the file." error={err}>{(id, d) => <textarea id={id} aria-describedby={d} rows={8} value={text} onChange={(e) => setText(e.target.value)} />}</Field><div className="row"><button type="button" className="go" disabled={!text.trim()} onClick={() => bring(text)}>Import</button><FileButton label="Choose a file" accept=".json,application/json" onFile={(f) => { if (f.size > 500_000) setErr("That file is too large to be one challenge."); else void f.text().then(bring); }} /></div></Dialog>}
+    </>
+  );
+}
+
+function Slip({ c, onOpen, small }: { c: Challenge; onOpen: () => void; small?: boolean }) {
+  const h = dec(c.line);
+  const o = useApp().settings.odds;
+  return (
+    <button type="button" className={`slip ${small ? "small" : ""}`} onClick={onOpen}>
+      <span className="slip-top"><b>{getStat(c.statId).short}, week {c.week}</b><span className={`status ${c.status}`}>{label(c)}</span></span>
+      <span className="slip-side a"><span>{sideText(c.sideA)}</span><b>{signed(h)}</b>{!small && c.snapshot && <em>{formatOdds(snapQ(c.snapshot, "A"), o)}</em>}</span>
+      <span className="slip-side b"><span>{sideText(c.sideB)}</span><b>{signed(neg(h))}</b>{!small && c.snapshot && <em>{formatOdds(snapQ(c.snapshot, "B"), o)}</em>}</span>
+      {!small && <span className="slip-foot">{c.nameA} vs {c.nameB}{c.points ? `, ${c.points} points` : ""}{c.revision > 1 ? `, revision ${c.revision}` : ""}{c.demo ? ", demo" : ""}{c.result ? `. Final ${c.result.totalA} to ${c.result.totalB}` : ""}</span>}
+    </button>
+  );
+}
+
+export function SlipPanel() {
+  const s = useApp();
+  const live = s.challenges.filter((c) => c.status === "draft" || c.status === "open" || c.status === "accepted").slice(0, 8);
+  return <aside className="panel" aria-label="Challenges in play"><h2>In play</h2>{live.length ? <ul>{live.map((c) => <li key={c.id}><Slip c={c} small onOpen={() => { openChallenge(c.id); go("challenges"); }} /></li>)}</ul> : <p className="hint">Everything is settled.</p>}<button type="button" onClick={() => go("challenges")}>All challenges</button></aside>;
+}
+
+function Detail({ c, share: startShare, onBack }: { c: Challenge; share: boolean; onBack: () => void }) {
+  const s = useApp();
+  const [sheet, setSheet] = useState<"share" | "settle" | "void" | "delete" | null>(startShare ? "share" : null);
+  const [reason, setReason] = useState("");
+  const stat = getStat(c.statId);
+  const h = dec(c.line);
+  const o = s.settings.odds;
+  const p = c.snapshot;
+  const missing = [...c.sideA, ...c.sideB].filter((x) => !s.players[x.id]);
+  const toBuilder = (revise: boolean) => {
+    update((x) => ({ ...x, season: c.season, week: c.week, players: { ...x.players, ...Object.fromEntries(missing.map((m) => [m.id, { id: m.id, name: m.name, position: m.position, team: m.team, demo: c.demo }])) }, builder: { ...x.builder, sideA: c.sideA.map((y) => y.id), sideB: c.sideB.map((y) => y.id), statId: c.statId, line: c.line, points: c.points, editing: revise ? null : c.id, revisionOf: revise ? c.id : null } }));
+    go("builder");
+  };
+  const text = shareText(c, o);
+  const native = async () => { try { await navigator.share({ title: "Buddy Bets challenge", text }); } catch (e) { if ((e as Error).name !== "AbortError") await copy(text, "Card"); } };
+  const side = (k: "a" | "b", who: string, ps: ChallengePlayer[], line: string) => (
+    <div className={`bigside ${k} ${c.result && c.result.outcome === k.toUpperCase() ? "won" : ""}`}><div><small>{c.result?.outcome === k.toUpperCase() ? wins(who) : who}</small>{ps.map((x) => <p key={x.id}><Face name={x.name} side={k} /><span><b>{x.name}</b><small>{[x.position, x.team].filter(Boolean).join(" ")}{x.projected !== null ? `, projected ${x.projected.toFixed(1)}` : ""}</small></span></p>)}</div>
+      <div className="nums"><b>{line}</b>{p && <span>{formatOdds(snapQ(p, k === "a" ? "A" : "B"), o)}<small>{formatProb(k === "a" ? p.pA : p.pB)}</small></span>}{c.result && <span className="final">{k === "a" ? c.result.totalA : c.result.totalB}<small>final</small></span>}</div></div>
+  );
+  return (
+    <>
+      <div className="title-row"><h1>{stat.short}</h1><button type="button" className="ghost" onClick={onBack}>All challenges</button></div>
+      <article className="ticket">
+        <header><span>{stat.label}, week {c.week}, {c.season}</span><span className={`status ${c.status}`}>{label(c)}</span></header>
+        {side("a", c.nameA, c.sideA, signed(h))}{p && <Split a={p.pA} push={p.pPush} />}{side("b", c.nameB, c.sideB, signed(neg(h)))}
+        <footer><p>{lineSentence(c)}. {c.points ? `${c.points} bragging points to the winner.` : "Bragging rights only."}{c.demo ? " Demo, with made-up players." : ""}</p>
+          {p ? <p className="under"><Tag p={p.provenance} demo={c.demo} /><span>{p.pPush > 0 ? `${formatProb(p.pPush)} push. ` : ""}Odds saved {when(p.takenAt)}</span></p> : <p className="hint">Saved without odds, because projections were missing.</p>}
+          {c.voidReason && <p>Voided: {c.voidReason}</p>}</footer>
+      </article>
+      {c.remote ? <SharedActions c={c} onSettle={() => setSheet("settle")} onRematch={() => toBuilder(true)} onShare={() => setSheet("share")} /> : <>
+      <div className="row">
+        {c.status === "draft" && <><button type="button" className="go" onClick={() => { if (attempt(() => open(c), "Challenge opened")) setSheet("share"); }}>Open and share</button><button type="button" onClick={() => toBuilder(false)}>Edit</button></>}
+        {c.status === "open" && <><button type="button" className="go" onClick={() => attempt(() => accept(c), "Accepted and locked")}>{c.nameB} accepts</button><button type="button" onClick={() => attempt(() => decline(c), "Declined. It's a draft again.")}>{c.nameB} declines</button></>}
+        {c.status === "accepted" && <button type="button" className="go" onClick={() => setSheet("settle")}>Enter final stats</button>}
+        {(c.status === "settled" || c.status === "push") && <button type="button" onClick={() => setSheet("settle")}>Correct the result</button>}
+        <button type="button" onClick={() => setSheet("share")}>Share or export</button>
+        {c.status !== "draft" && <button type="button" onClick={() => toBuilder(true)}>New revision</button>}
+        {["draft", "open", "accepted"].includes(c.status) && <button type="button" onClick={() => setSheet("void")}>Void</button>}
+        <button type="button" onClick={() => setSheet("delete")}>Delete</button>
+      </div>
+      {c.status === "open" && <p className="hint">This copy is only on this device. Tap Share to send it to a linked buddy.</p>}
+      </>}
+      <details className="why"><summary>Rules and history</summary>
+        <p>{stat.definition} {stat.settlement} Side A wins if its total plus {signed(h)} beats side B. An exact tie is a push.</p>
+        {c.scoring && <p>Scoring: {c.scoring.name}. {Object.entries(c.scoring.weights).filter(([, v]) => v).map(([k, v]) => `${COMPONENTS[k as keyof typeof COMPONENTS].label} ${v}`).join(", ")}{c.scoring.bonuses.map((b) => `, +${b.points} at ${b.threshold} ${COMPONENTS[b.component].label.toLowerCase()}`).join("")}.</p>}
+        {p && <><p>{p.source}. {p.method}. Model {p.model}, data from {p.dataOrigin}.</p><ul className="assume">{p.assumptions.map((x) => <li key={x}>{x}</li>)}</ul></>}
+        {c.result && <p>Final stats from {c.result.source}, entered {when(c.result.enteredAt)}.</p>}
+        <ol className="audit">{c.audit.map((a, i) => <li key={i}><time>{when(a.at)}</time><span>{a.note}</span></li>)}</ol></details>
+      {sheet === "share" && <Dialog title="Share this challenge" onClose={() => setSheet(null)}>
+        {!c.remote && (c.status === "draft" || c.status === "open") && <SendToBuddy c={c} onSent={(id) => openChallenge(id)} />}
+        {"share" in navigator && <button type="button" className="go wide-btn" onClick={() => void native()}>Send the card</button>}
+        <TextOut label="Card" name={`${fileSlug(c.title)}.txt`} type="text/plain" text={text} /><p className="hint">The code below makes a separate copy on someone else's device. Changes to one copy don't reach the other.</p>
+        <TextOut label="Challenge code" name={`${fileSlug(c.title)}.json`} text={exportChallenge(c)} /></Dialog>}
+      {sheet === "settle" && <Settle key={c.remote?.rev ?? 0} c={c} onClose={() => setSheet(null)} />}
+      {sheet === "void" && <Dialog title="Void this challenge" onClose={() => setSheet(null)}><Field label="Reason" hint="It won't count for either side.">{(id, d) => <input id={id} aria-describedby={d} value={reason} maxLength={200} placeholder="Game postponed" onChange={(e) => setReason(e.target.value)} />}</Field><div className="row end"><button type="button" onClick={() => setSheet(null)}>Cancel</button><button type="button" className="danger" onClick={() => { if (attempt(() => voidChallenge(c, reason), "Voided")) setSheet(null); }}>Void challenge</button></div></Dialog>}
+      {sheet === "delete" && <Confirm title="Delete this challenge?" body={c.status === "accepted" ? "It's been accepted. Void it instead if you want to keep a record." : "It will disappear from your history and records. This can't be undone."} action="Delete" onClose={() => setSheet(null)} onYes={() => { update((x) => ({ ...x, challenges: x.challenges.filter((y) => y.id !== c.id), builder: { ...x.builder, editing: x.builder.editing === c.id ? null : x.builder.editing } })); onBack(); say("Challenge deleted"); }} />}
+    </>
+  );
+}
+
+function SharedActions({ c, onSettle, onRematch, onShare }: { c: Challenge; onSettle: () => void; onRematch: () => void; onShare: () => void }) {
+  const r = c.remote!;
+  const p = r.proposal;
+  const t = useTask();
+  const [voiding, setVoiding] = useState(false);
+  const [reason, setReason] = useState("");
+  const { me } = useSocial();
+  const does = (action: Parameters<typeof act>[1], done: string, data?: object) => void t.run(async () => { await act(c, action, data); say(done); });
+  const B = ({ go: main, children, onClick }: { go?: boolean; children: string; onClick: () => void }) => <button type="button" className={main ? "go" : ""} disabled={t.busy || !me} onClick={onClick}>{children}</button>;
+  return (
+    <>
+      {r.state === "sent" && <p className="notice">{r.sentByMe ? `Waiting for ${r.buddy} to answer.` : `${r.buddy} sent you this. You have ${sideText(r.mine === "A" ? c.sideA : c.sideB)}.`}</p>}
+      {p && <p className="notice"><b>{p.mine ? "You sent" : `${r.buddy} says`}:</b> {proposalText(c)}. {p.mine ? `It counts once ${r.buddy} confirms.` : ""}</p>}
+      {t.error && <p className="err" role="alert">{t.error}</p>}
+      <div className="row">
+        {r.state === "sent" && (r.sentByMe ? <B onClick={() => does("cancel", "Taken back")}>Take it back</B> : <><B go onClick={() => does("accept", "You're on")}>Accept</B><B onClick={() => does("decline", "Declined")}>Decline</B></>)}
+        {p && !p.mine && <><B go onClick={() => does("confirm", p.kind === "void" ? "Voided" : "Result confirmed")}>{p.kind === "void" ? "Agree to void" : "Confirm result"}</B><B onClick={() => does("reject", "Turned down")}>{p.kind === "void" ? "Keep playing" : "That's not right"}</B></>}
+        {p?.mine && <B onClick={() => does("withdraw", "Taken back")}>Take it back</B>}
+        {r.state === "accepted" && <B go={!p} onClick={onSettle}>{p ? "Enter different stats" : "Enter final stats"}</B>}
+        {r.state === "settled" && !p && <B onClick={onSettle}>Correct the result</B>}
+        {r.state === "accepted" && !p && <B onClick={() => setVoiding(true)}>Ask to void</B>}
+        <button type="button" onClick={onShare}>Share card</button>
+        {r.state !== "sent" && r.state !== "accepted" && <button type="button" onClick={onRematch}>Rematch</button>}
+      </div>
+      {voiding && <Dialog title="Ask to void this" onClose={() => setVoiding(false)}><Field label="Reason" hint={`It's voided once ${r.buddy} agrees.`}>{(id, d) => <input id={id} aria-describedby={d} value={reason} maxLength={200} placeholder="Game postponed" onChange={(e) => setReason(e.target.value)} />}</Field><div className="row end"><button type="button" onClick={() => setVoiding(false)}>Cancel</button><button type="button" className="go" disabled={!reason.trim() || t.busy} onClick={() => { does("propose", `Sent to ${r.buddy}`, { kind: "void", reason: reason.trim() }); setVoiding(false); }}>Send</button></div></Dialog>}
+    </>
+  );
+}
+
+function Settle({ c, onClose }: { c: Challenge; onClose: () => void }) {
+  const stat = getStat(c.statId);
+  const all = [...c.sideA, ...c.sideB];
+  const [lines, setLines] = useState<Record<string, FinalLine>>(() => c.remote?.proposal?.kind === "result" ? structuredClone(c.remote.proposal.lines) : c.result ? structuredClone(c.result.lines) : Object.fromEntries(all.map((p) => [p.id, { comps: {}, total: null }])));
+  const [source, setSource] = useState(c.result?.source ?? "");
+  const [reason, setReason] = useState("");
+  const [tried, setTried] = useState(false);
+  const [sure, setSure] = useState(false);
+  const t = useMemo(() => tally(c, lines), [c, lines]);
+  const err = (k: string) => (tried && !t.ok ? t.errors[k] ?? null : null);
+  const set = (id: string, f: (l: FinalLine) => FinalLine) => { setSure(false); setLines((x) => ({ ...x, [id]: f(x[id]) })); };
+  const sending = useTask();
+  const [note, setNote] = useState("");
+  const fetchFinals = async () => {
+    setNote("Looking up final stats.");
+    try {
+      const f = await loadNfl(c.season);
+      if (c.week > f.data.throughWeek) { setNote(`Stats run through week ${f.data.throughWeek}, so week ${c.week} isn't in yet. They usually update overnight.`); return; }
+      const gone: string[] = [];
+      const got: Record<string, FinalLine> = {};
+      for (const p of all) {
+        const m = findPlayer(f, p.name, p.position, p.team);
+        const l = m && "player" in m ? weekLine(f.data, m.player.id, c.week) : null;
+        if (!l || neededFor(c, p).some((k) => l[k] === undefined)) { gone.push(p.name); continue; }
+        got[p.id] = { total: null, comps: Object.fromEntries(neededFor(c, p).map((k) => [k, String(l[k])])) };
+      }
+      setSure(false);
+      setLines((x) => ({ ...x, ...got }));
+      if (Object.keys(got).length) setSource(`nflverse season stats, week ${c.week}`);
+      setNote(gone.length ? `No full stat line for ${gone.join(", ")}. If he didn't play, void the challenge or enter his numbers.` : "Filled in from NFL stats. Check them before you settle.");
+    } catch (e) { setNote((e as Error).message); }
+  };
+  const next = () => {
+    setTried(true);
+    if (!t.ok) { say("Some final stats are missing."); return; }
+    if (!source.trim()) { say("Say where the final stats came from."); return; }
+    if (c.result && !reason.trim()) { say("Give a reason for the correction."); return; }
+    if (!sure) { setSure(true); return; }
+    if (c.remote) {
+      const buddy = c.remote.buddy;
+      void sending.run(async () => { await act(c, "propose", { kind: "result", lines, source: source.trim(), reason: reason.trim() }); say(`Sent to ${buddy} to confirm`); onClose(); });
+      return;
+    }
+    if (attempt(() => (c.result ? correct(c, lines, source, reason) : settle(c, lines, source)), c.result ? "Result corrected" : "Settled")) onClose();
+  };
+  return (
+    <Dialog title={c.result ? "Correct the result" : "Enter final stats"} onClose={onClose}>
+      {!c.demo && <button type="button" onClick={() => void fetchFinals()}>Fill from NFL stats</button>}
+      {note && <p className="notice" role="status">{note}</p>}
+      {all.map((p) => <fieldset key={p.id}><legend>{p.name}<small>{c.sideA.includes(p) ? c.nameA : c.nameB}</small></legend>
+        {stat.aggregate === "fantasy" && <label className="check"><input type="checkbox" checked={lines[p.id].total !== null} onChange={(e) => set(p.id, (l) => ({ ...l, total: e.target.checked ? "" : null }))} />I only know the fantasy total</label>}
+        {lines[p.id].total !== null ? <Field label="Fantasy points" error={err(`${p.id}.total`)}>{(id, d) => <input id={id} aria-describedby={d} inputMode="text" value={lines[p.id].total ?? ""} onChange={(e) => set(p.id, (l) => ({ ...l, total: e.target.value }))} />}</Field>
+          : <><div className="grid2">{neededFor(c, p).map((k) => <Field key={k} label={COMPONENTS[k].label} error={err(`${p.id}.${k}`)}>{(id, d) => <input id={id} aria-describedby={d} inputMode="text" value={lines[p.id].comps[k] ?? ""} onChange={(e) => set(p.id, (l) => ({ ...l, comps: { ...l.comps, [k]: e.target.value } }))} />}</Field>)}</div>
+            {neededFor(c, p).length > 3 && <button type="button" onClick={() => set(p.id, (l) => ({ ...l, comps: { ...Object.fromEntries(neededFor(c, p).map((k) => [k, "0"])), ...Object.fromEntries(Object.entries(l.comps).filter(([, v]) => v?.trim())) } }))}>Set the blanks to 0</button>}</>}
+      </fieldset>)}
+      <Field label="Where the stats came from">{(id) => <input id={id} value={source} maxLength={120} placeholder="Official box score" onChange={(e) => { setSource(e.target.value); setSure(false); }} />}</Field>
+      {c.result && <Field label="Reason for the correction">{(id) => <input id={id} value={reason} maxLength={200} placeholder="Stat correction on Tuesday" onChange={(e) => { setReason(e.target.value); setSure(false); }} />}</Field>}
+      {t.ok && <p className="notice" role="status">{decStr(t.A)} {signed(dec(c.line)) === "0" ? "" : `(${signed(dec(c.line))}) `}to {decStr(t.B)}. {t.outcome === "push" ? "That's a push." : `${wins(t.outcome === "A" ? c.nameA : c.nameB)} by ${decStr({ n: t.margin.n < 0n ? -t.margin.n : t.margin.n, s: t.margin.s })}.`}</p>}
+      <div className="row end"><button type="button" onClick={onClose}>Cancel</button><button type="button" className="go" disabled={sending.busy} onClick={next}>{c.remote ? (sure ? `Yes, send to ${c.remote.buddy}` : "Check stats") : sure ? "Yes, record it" : "Check and settle"}</button></div>
+      {sending.error && <p className="err" role="alert">{sending.error}</p>}
+    </Dialog>
+  );
+}
