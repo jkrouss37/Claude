@@ -71,6 +71,8 @@ function usePrices(list: Suggestion[], s: AppState): Map<string, ModelResult> {
 }
 
 const narrow = () => window.matchMedia("(max-width: 800px)").matches;
+/** Some embedded viewers refuse history changes. Then Back is just the button on the page. */
+const mark = (): boolean => { try { history.pushState({ bbEdit: true }, "", "#matchups"); return true; } catch { return false; } };
 const wasEditing = () => !!(history.state as { bbEdit?: boolean } | null)?.bbEdit;
 
 export function Board() {
@@ -127,7 +129,7 @@ export function Board() {
         return false;
       });
     };
-    const home = () => { if (wasEditing()) history.back(); };
+    const home = () => { if (wasEditing()) history.back(); else back(); };
     window.addEventListener("popstate", back);
     window.addEventListener("bb-home", home);
     return () => { window.removeEventListener("popstate", back); window.removeEventListener("bb-home", home); };
@@ -136,7 +138,7 @@ export function Board() {
     keep({ sel: x.key });
     if (!narrow()) return;
     scroll.current = window.scrollY;
-    history.pushState({ bbEdit: true }, "", "#matchups");
+    mark();
     setEditing(true);
     requestAnimationFrame(() => { window.scrollTo(0, 0); backBtn.current?.focus({ preventScroll: true }); });
   };
@@ -251,7 +253,7 @@ function Editor({ x, s, line, onLine, onEdit, back, review, setReview }: { x: Su
   const lb = la ? lately(x.sideB[0]) : null;
   return (
     <article className="editor" aria-label="Set the line">
-      <button type="button" className="textlink mobile" ref={back} onClick={() => history.back()}>← All matchups</button>
+      <button type="button" className="textlink mobile" ref={back} onClick={() => window.dispatchEvent(new Event("bb-home"))}>← All matchups</button>
       <div className="flex"><h2>Set the line</h2><small className="kind">{stat.label}</small></div>
       <Pair s={s} sideA={x.sideA} sideB={x.sideB} statId={x.statId} m={model} full />
       {la && lb && <p className="hint form">Last {Math.max(la.length, lb.length)} games: {la.join(", ")} against {lb.join(", ")}.</p>}
