@@ -1,7 +1,7 @@
 // Caches only the app's own files. Rosters, challenges and screenshots never pass through here.
 // Season stats keep their own cache, and the screenshot reader relies on the browser's.
-const NAME = "buddy-bets-859fbd14f54c";
-const SHELL = ["./","./app-L234KWWS.js","./fonts/archivo-black-NFBPD2JW.woff","./fonts/inter-400-2TICDNDI.woff","./fonts/inter-600-VBRIV3TF.woff","./app-553ILEQY.css","./manifest.webmanifest","./icon.svg","./icon-192.png"];
+const NAME = "buddy-bets-af0ab863d45f";
+const SHELL = ["./","./app-HM4VG4TP.js","./fonts/archivo-black-NFBPD2JW.woff","./fonts/inter-400-2TICDNDI.woff","./fonts/inter-600-VBRIV3TF.woff","./app-BBI6QULG.css","./manifest.webmanifest","./icon.svg","./icon-192.png"];
 self.addEventListener("install", (e) => e.waitUntil(caches.open(NAME).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())));
 self.addEventListener("activate", (e) => e.waitUntil(caches.keys().then((k) => Promise.all(k.filter((n) => n.startsWith("buddy-bets-") && n !== NAME).map((n) => caches.delete(n)))).then(() => self.clients.claim())));
 self.addEventListener("fetch", (e) => {
