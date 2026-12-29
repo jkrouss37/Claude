@@ -1,0 +1,73 @@
+{
+  "kind": "buddy-bets-challenge",
+  "version": 2,
+  "challenge": {
+    "id": "c_f7664e29-6fee",
+    "revisionOf": null,
+    "revision": 1,
+    "demo": true,
+    "title": "Kez Arrowood vs Nico Farraday",
+    "status": "open",
+    "season": 2026,
+    "week": 17,
+    "statId": "recYds",
+    "scoring": null,
+    "sideA": [
+      {
+        "id": "demo-p:kezarrowood:wr",
+        "name": "Kez Arrowood",
+        "position": "WR",
+        "team": "NVA",
+        "projected": 57.8778
+      }
+    ],
+    "sideB": [
+      {
+        "id": "demo-p:nicofarraday:wr",
+        "name": "Nico Farraday",
+        "position": "WR",
+        "team": "IRN",
+        "projected": 88.1101
+      }
+    ],
+    "nameA": "You",
+    "nameB": "Demo friend",
+    "line": "34.5",
+    "points": 10,
+    "snapshot": {
+      "line": "34.5",
+      "pA": 0.5475196928398569,
+      "pB": 0.45248030716014315,
+      "pPush": 0,
+      "provenance": "market",
+      "fairLine": 29.5,
+      "source": "Hypothetical quote +29.5 at -110/-110 from Buddy Bets demo",
+      "method": "20,000 seeded simulations of each player's stat line, then exponential tilt of the simulated difference",
+      "model": "buddybets-sim 1.0",
+      "dataOrigin": "demo",
+      "dataTime": "2026-12-29T19:49:09.635Z",
+      "takenAt": "2026-12-29T19:49:09.707Z",
+      "assumptions": [
+        "Players share a game. Links between them are your settings (QB to receiver 0.4, teammates -0.05, opponents 0.1), not measured values.",
+        "Demo projections are invented."
+      ],
+      "confidence": "low"
+    },
+    "result": null,
+    "voidReason": null,
+    "audit": [
+      {
+        "at": "2026-12-29T19:49:09.707Z",
+        "type": "created",
+        "note": "Saved as a draft."
+      },
+      {
+        "at": "2026-12-29T19:49:09.708Z",
+        "type": "opened",
+        "note": "Opened at +34.5 for You."
+      }
+    ],
+    "createdAt": "2026-12-29T19:49:09.707Z",
+    "updatedAt": "2026-12-29T19:49:09.708Z"
+  }
+}

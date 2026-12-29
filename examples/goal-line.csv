@@ -1,0 +1,9 @@
+playerName,team,position,slot,playerId,owner,opponent,passYds,passYds_sd,passTD,passTD_sd,comp,comp_sd,att,att_sd,int,int_sd,rushYds,rushYds_sd,rushTD,rushTD_sd,car,car_sd,recYds,recYds_sd,recTD,recTD_sd,rec,rec_sd,tgt,tgt_sd,fumLost,fumLost_sd,longRec,longRec_sd,longRush,longRush_sd
+Theo Marchbanks,HRB,QB,QB,demo-p:theomarchbanks:qb,Demo friend,PIK,241,62,1.6,,21.7,4.4,32.5,5.6,0.8,,36,21,0.35,,6.7,,,,,,,,,,0.2,,,,14,8
+Cyrus Penhallow,IRN,RB,RB,demo-p:cyruspenhallow:rb,Demo friend,NVA,,,,,,,,,,,71,30,0.7,,16.2,4,16,14,0.08,,2.1,,2.8,,0.1,,10,7,17,10
+Dre Wexcombe,MSA,RB,RB,demo-p:drewexcombe:rb,Demo friend,CST,,,,,,,,,,,59,28,0.45,,13.3,3.9,28,18,0.15,,3.6,,4.5,,0.1,,14,9,16,9
+Nico Farraday,IRN,WR,WR,demo-p:nicofarraday:wr,Demo friend,NVA,,,,,,,,,,,,,,,,,88,37,0.63,,6.6,,9.8,,0.04,,32,14,,
+Bo Estermann,CST,WR,WR,demo-p:boestermann:wr,Demo friend,MSA,,,,,,,,,,,,,,,,,67,32,0.45,,5.4,,8,,0.03,,26,12,,
+Luca Grieves,PIK,TE,TE,demo-p:lucagrieves:te,Demo friend,HRB,,,,,,,,,,,,,,,,,42,23,0.35,,4.1,,5.6,,0.03,,17,9,,
+Andre Solloway,NVA,WR,BN,demo-p:andresolloway:wr,Demo friend,IRN,,,,,,,,,,,,,,,,,49,28,0.3,,4.2,,6.1,,0.03,,21,11,,
+Pax Winterbourne,HRB,RB,BN,demo-p:paxwinterbourne:rb,Demo friend,PIK,,,,,,,,,,,46,25,0.34,,10.9,3.7,18,15,0.09,,2.3,,3,,0.07,,11,7,14,8
