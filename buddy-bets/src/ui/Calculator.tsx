@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { estimateWeek, type Finder, findPlayer, type NflPlayer } from "../domain/nfl.ts";
 import { exactScore, PRESETS, type ScoringRule } from "../domain/scoring.ts";
-import { type Component, COMPONENTS, getStat, type Position, relevantComponents, STATS } from "../domain/stats.ts";
+import { type Component, COMPONENTS, getStat, type Position, relevantComponents } from "../domain/stats.ts";
 import { add, dec, type Dec, decStr, isInt, parseDec, sign, signed, sub, ZERO } from "../engine/decimal.ts";
 import { formatOdds, formatProb } from "../engine/odds.ts";
 import { type PricePlayer, reachChance } from "../engine/price.ts";
@@ -11,6 +11,7 @@ import { statRule } from "../state/select.ts";
 import { useApp } from "../state/store.ts";
 import { Field, Icon } from "./bits.tsx";
 import { WeekPick } from "./Board.tsx";
+import { StatOptions } from "./Builder.tsx";
 
 interface Entry { name: string; position: Position; values: Partial<Record<Component, string>>; from: string }
 interface Calc { A: Entry; B: Entry; statId: string; line: string }
@@ -64,11 +65,11 @@ export function Calculator() {
   const swap = () => setCalc((c) => ({ ...c, A: c.B, B: c.A, line: line.ok ? decStr({ n: -line.value.n, s: line.value.s }) : c.line }));
   return (
     <>
-      <div className="title-row"><h1>Stat line calculator</h1><button type="button" className="ghost" onClick={() => setCalc({ A: empty(calc.A.position), B: empty(calc.B.position), statId: calc.statId, line: "0" })}>Clear</button></div>
+      <div className="title-row"><h1>Stat line calculator</h1><button type="button" onClick={() => setCalc({ A: empty(calc.A.position), B: empty(calc.B.position), statId: calc.statId, line: "0" })}>Clear</button></div>
       <p className="define">Type a stat line to score it. Fill in both to see who wins with a head start. Blanks count as 0 here.</p>
       {nfl && <datalist id="calc-names">{nfl.data.players.filter((p) => nfl.played(p.id)).map((p) => <option key={p.id} value={p.name}>{`${p.position}, ${p.team}`}</option>)}</datalist>}
-      <div className="controls">
-        <label className="mini grow"><span>Compare on</span><select value={calc.statId} onChange={(e) => setCalc({ ...calc, statId: e.target.value })}>{STATS.filter((x) => !x.components.some((c) => c === "tackles" || c === "sacks") || x.aggregate === "fantasy").map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}</select></label>
+      <div className="controls sets">
+        <label className="mini grow"><span className="sr">Compare on</span><select value={calc.statId} onChange={(e) => setCalc({ ...calc, statId: e.target.value })}><StatOptions skip={(x) => x.components.some((c) => c === "tackles" || c === "sacks") && x.aggregate !== "fantasy"} /></select></label>
         <WeekPick />
       </div>
       {usesB && <section className="line-panel verdict" aria-label="Result" role="status">
@@ -76,7 +77,7 @@ export function Calculator() {
         <p className="say">{!line.ok ? "Fix the head start to compare." : !margin ? `${stat.label} can't be compared for these positions, or a number needs fixing.` : sign(margin) === 0 ? "Dead even. That's a push." : `${sign(margin) > 0 ? who("A") : who("B")} wins by ${decStr(sign(margin) < 0 ? { n: -margin.n, s: margin.s } : margin)} ${stat.unit}${sign(line.value) ? `, with ${who("A")} at ${signed(line.value)}` : ""}.`}</p>
         <div className="grid2"><Field label={`Head start for ${who("A")}`} error={line.ok ? null : line.error}>{(id, d) => <input id={id} aria-describedby={d} value={calc.line} onFocus={(e) => e.target.select()} onChange={(e) => setCalc({ ...calc, line: e.target.value.slice(0, 40) })} />}</Field><button type="button" className="swap" onClick={swap}><Icon name="swap" />Swap</button></div>
       </section>}
-      <div className="calc">
+      <div className="sides calc">
         {(["A", "B"] as const).map((k) => <Side key={k} k={k} e={calc[k]} r={k === "A" ? a : b} total={k === "A" ? tA : tB} nfl={nfl} statId={calc.statId} set={(p) => set(k, p)} />)}
       </div>
       <p className="hint">{offline ? `${offline} You can still type any stat line.` : "Real games and chances come from nflverse season stats. Chances are estimates from each player's recent games."}</p>
@@ -115,7 +116,8 @@ function Side({ k, e, r, total, nfl, statId, set }: { k: "A" | "B"; e: Entry; r:
   const bonus = r.ok && rule ? sub(exactScore(rule, r.vals), exactScore({ ...rule, bonuses: [] }, r.vals)) : ZERO;
   return (
     <section className={`sidebox ${k.toLowerCase()}`} aria-label={`Line ${k}`}>
-      <header><h2>Line {k}</h2>{total && r.ok && r.any && <p className="total"><b>{decStr(total)}</b><small>{stat.short}</small></p>}</header>
+      <header><h2>{k}<small>Line {k}</small></h2></header>
+      <div className="calc-total">{total && r.ok && r.any && <p className="total"><b>{decStr(total)}</b><small>{stat.short}</small></p>}</div>
       <div className="calc-who"><Field label="Player (optional)">{(id) => <input id={id} list="calc-names" value={e.name} maxLength={60} autoComplete="off" onChange={(x) => pickName(x.target.value)} />}</Field>
         <Field label="Position">{(id) => <select id={id} value={e.position} onChange={(x) => set({ position: x.target.value as Position, from: "" })}>{CALC_POS.map((p) => <option key={p}>{p}</option>)}</select>}</Field></div>
       {games.length > 0 && <Field label="Load a real game">{(id) => <select id={id} value={e.from} onChange={(x) => loadGame(x.target.value)}><option value="">Choose a week</option>{[...games].reverse().map((g) => <option key={g.week} value={g.week}>{`Week ${g.week} against ${g.opp}`}</option>)}</select>}</Field>}

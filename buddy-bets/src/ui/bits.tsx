@@ -20,6 +20,15 @@ export const Icon = ({ name }: { name: string }) => (
   <svg className="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={name === "more" ? 3 : 1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={PATHS[name]} /></svg>
 );
 
+export const Split = ({ a, push }: { a: number; push: number }) => <div className="split" aria-hidden="true"><i className="a" style={{ flexGrow: a }} />{push > 0 && <i className="p" style={{ flexGrow: push }} />}<i className="b" style={{ flexGrow: Math.max(0, 1 - a - push) }} /></div>;
+
+/** A value once it has stopped changing, for calm screen reader updates. */
+export function useSettled(v: string, ms: number): string {
+  const [out, setOut] = useState("");
+  useEffect(() => { const t = setTimeout(() => setOut(v), ms); return () => clearTimeout(t); }, [v, ms]);
+  return out;
+}
+
 export const initials = (n: string): string => { const w = n.split(/\s+/).filter((x) => !/^(jr|sr|ii|iii|iv)\.?$/i.test(x)); return ((w[0]?.[0] ?? "") + (w.length > 1 ? w[w.length - 1][0] : "")).toUpperCase(); };
 export const Face = ({ name, side }: { name: string; side?: "a" | "b" }) => <span className={`face ${side ?? ""}`} aria-hidden="true">{initials(name)}</span>;
 
@@ -90,5 +99,3 @@ export function FileButton({ label, accept, onFile, onFiles, disabled }: { label
   const [n, setN] = useState(0);
   return <span className="filebtn"><input key={n} id={id} type="file" accept={accept} multiple={!!onFiles} disabled={disabled} onChange={(e) => { const f = [...(e.target.files ?? [])]; if (f.length) { if (onFiles) onFiles(f); else onFile?.(f[0]); } setN(n + 1); }} /><label htmlFor={id} className="btn">{label}</label></span>;
 }
-
-export const Mark = () => <svg className="mark" viewBox="0 0 32 32" aria-hidden="true"><path d="M4 8h14v6H4z" fill="var(--a)" /><path d="M14 18h14v6H14z" fill="var(--b)" /><path d="M16 4v24" stroke="var(--chalk)" strokeWidth={2.4} /></svg>;

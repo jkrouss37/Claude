@@ -1,0 +1,517 @@
+{
+  "kind": "buddy-bets-roster",
+  "roster": {
+    "id": "demo-red-zone",
+    "name": "Red Zone",
+    "owner": "You",
+    "league": "Demo league",
+    "season": 2026,
+    "week": 17,
+    "scoring": "ppr",
+    "importedAt": "2026-12-29T19:49:09.635Z",
+    "source": "demo",
+    "demo": true,
+    "slots": [
+      {
+        "playerId": "demo-p:daxhollenbeck:qb",
+        "slot": "QB"
+      },
+      {
+        "playerId": "demo-p:tobinvale:rb",
+        "slot": "RB"
+      },
+      {
+        "playerId": "demo-p:marcusoyelle:rb",
+        "slot": "RB"
+      },
+      {
+        "playerId": "demo-p:kezarrowood:wr",
+        "slot": "WR"
+      },
+      {
+        "playerId": "demo-p:jalenthistle:wr",
+        "slot": "WR"
+      },
+      {
+        "playerId": "demo-p:rorypemberline:te",
+        "slot": "TE"
+      },
+      {
+        "playerId": "demo-p:silasquarrant:wr",
+        "slot": "BN"
+      },
+      {
+        "playerId": "demo-p:owenbrakefield:rb",
+        "slot": "BN"
+      }
+    ]
+  },
+  "players": [
+    {
+      "id": "demo-p:daxhollenbeck:qb",
+      "name": "Dax Hollenbeck",
+      "position": "QB",
+      "team": "NVA",
+      "demo": true
+    },
+    {
+      "id": "demo-p:tobinvale:rb",
+      "name": "Tobin Vale",
+      "position": "RB",
+      "team": "CST",
+      "demo": true
+    },
+    {
+      "id": "demo-p:marcusoyelle:rb",
+      "name": "Marcus Oyelle",
+      "position": "RB",
+      "team": "PIK",
+      "demo": true
+    },
+    {
+      "id": "demo-p:kezarrowood:wr",
+      "name": "Kez Arrowood",
+      "position": "WR",
+      "team": "NVA",
+      "demo": true
+    },
+    {
+      "id": "demo-p:jalenthistle:wr",
+      "name": "Jalen Thistle",
+      "position": "WR",
+      "team": "MSA",
+      "demo": true
+    },
+    {
+      "id": "demo-p:rorypemberline:te",
+      "name": "Rory Pemberline",
+      "position": "TE",
+      "team": "HRB",
+      "demo": true
+    },
+    {
+      "id": "demo-p:silasquarrant:wr",
+      "name": "Silas Quarrant",
+      "position": "WR",
+      "team": "IRN",
+      "demo": true
+    },
+    {
+      "id": "demo-p:owenbrakefield:rb",
+      "name": "Owen Brakefield",
+      "position": "RB",
+      "team": "MSA",
+      "demo": true
+    }
+  ],
+  "projections": [
+    {
+      "playerId": "demo-p:daxhollenbeck:qb",
+      "season": 2026,
+      "week": 17,
+      "opp": "IRN",
+      "status": "active",
+      "origin": "demo",
+      "updatedAt": "2026-12-29T19:49:09.635Z",
+      "comps": {
+        "passYds": {
+          "mean": 262,
+          "sd": 66,
+          "sdAssumed": false
+        },
+        "passTD": {
+          "mean": 1.8,
+          "sd": null,
+          "sdAssumed": false
+        },
+        "comp": {
+          "mean": 23.1,
+          "sd": 4.6,
+          "sdAssumed": false
+        },
+        "att": {
+          "mean": 34.8,
+          "sd": 5.9,
+          "sdAssumed": false
+        },
+        "int": {
+          "mean": 0.7,
+          "sd": null,
+          "sdAssumed": false
+        },
+        "rushYds": {
+          "mean": 22,
+          "sd": 17,
+          "sdAssumed": false
+        },
+        "rushTD": {
+          "mean": 0.2,
+          "sd": null,
+          "sdAssumed": false
+        },
+        "car": {
+          "mean": 4.3,
+          "sd": null,
+          "sdAssumed": false
+        },
+        "longRush": {
+          "mean": 11,
+          "sd": 6,
+          "sdAssumed": false
+        },
+        "fumLost": {
+          "mean": 0.2,
+          "sd": null,
+          "sdAssumed": false
+        }
+      }
+    },
+    {
+      "playerId": "demo-p:tobinvale:rb",
+      "season": 2026,
+      "week": 17,
+      "opp": "MSA",
+      "status": "active",
+      "origin": "demo",
+      "updatedAt": "2026-12-29T19:49:09.635Z",
+      "comps": {
+        "rushYds": {
+          "mean": 78,
+          "sd": 31,
+          "sdAssumed": false
+        },
+        "rushTD": {
+          "mean": 0.62,
+          "sd": null,
+          "sdAssumed": false
+        },
+        "car": {
+          "mean": 17.4,
+          "sd": 4.1,
+          "sdAssumed": false
+        },
+        "recYds": {
+          "mean": 21,
+          "sd": 16,
+          "sdAssumed": false
+        },
+        "recTD": {
+          "mean": 0.1,
+          "sd": null,
+          "sdAssumed": false
+        },
+        "rec": {
+          "mean": 2.8,
+          "sd": null,
+          "sdAssumed": false
+        },
+        "tgt": {
+          "mean": 3.6,
+          "sd": null,
+          "sdAssumed": false
+        },
+        "longRush": {
+          "mean": 19,
+          "sd": 11,
+          "sdAssumed": false
+        },
+        "longRec": {
+          "mean": 12,
+          "sd": 8,
+          "sdAssumed": false
+        },
+        "fumLost": {
+          "mean": 0.1,
+          "sd": null,
+          "sdAssumed": false
+        }
+      }
+    },
+    {
+      "playerId": "demo-p:marcusoyelle:rb",
+      "season": 2026,
+      "week": 17,
+      "opp": "HRB",
+      "status": "active",
+      "origin": "demo",
+      "updatedAt": "2026-12-29T19:49:09.635Z",
+      "comps": {
+        "rushYds": {
+          "mean": 54,
+          "sd": 27,
+          "sdAssumed": false
+        },
+        "rushTD": {
+          "mean": 0.4,
+          "sd": null,
+          "sdAssumed": false
+        },
+        "car": {
+          "mean": 12.6,
+          "sd": 3.9,
+          "sdAssumed": false
+        },
+        "recYds": {
+          "mean": 34,
+          "sd": 20,
+          "sdAssumed": false
+        },
+        "recTD": {
+          "mean": 0.2,
+          "sd": null,
+          "sdAssumed": false
+        },
+        "rec": {
+          "mean": 4.4,
+          "sd": null,
+          "sdAssumed": false
+        },
+        "tgt": {
+          "mean": 5.5,
+          "sd": null,
+          "sdAssumed": false
+        },
+        "longRush": {
+          "mean": 15,
+          "sd": 9,
+          "sdAssumed": false
+        },
+        "longRec": {
+          "mean": 15,
+          "sd": 9,
+          "sdAssumed": false
+        },
+        "fumLost": {
+          "mean": 0.1,
+          "sd": null,
+          "sdAssumed": false
+        }
+      }
+    },
+    {
+      "playerId": "demo-p:kezarrowood:wr",
+      "season": 2026,
+      "week": 17,
+      "opp": "IRN",
+      "status": "active",
+      "origin": "demo",
+      "updatedAt": "2026-12-29T19:49:09.635Z",
+      "comps": {
+        "recYds": {
+          "mean": 58,
+          "sd": 30,
+          "sdAssumed": false
+        },
+        "recTD": {
+          "mean": 0.42,
+          "sd": null,
+          "sdAssumed": false
+        },
+        "rec": {
+          "mean": 4.7,
+          "sd": null,
+          "sdAssumed": false
+        },
+        "tgt": {
+          "mean": 7.3,
+          "sd": null,
+          "sdAssumed": false
+        },
+        "longRec": {
+          "mean": 25,
+          "sd": 12,
+          "sdAssumed": false
+        },
+        "fumLost": {
+          "mean": 0.03,
+          "sd": null,
+          "sdAssumed": false
+        }
+      }
+    },
+    {
+      "playerId": "demo-p:jalenthistle:wr",
+      "season": 2026,
+      "week": 17,
+      "opp": "CST",
+      "status": "active",
+      "origin": "demo",
+      "updatedAt": "2026-12-29T19:49:09.635Z",
+      "comps": {
+        "recYds": {
+          "mean": 74,
+          "sd": 34,
+          "sdAssumed": false
+        },
+        "recTD": {
+          "mean": 0.5,
+          "sd": null,
+          "sdAssumed": false
+        },
+        "rec": {
+          "mean": 6.1,
+          "sd": null,
+          "sdAssumed": false
+        },
+        "tgt": {
+          "mean": 8.9,
+          "sd": null,
+          "sdAssumed": false
+        },
+        "longRec": {
+          "mean": 27,
+          "sd": 12,
+          "sdAssumed": false
+        },
+        "fumLost": {
+          "mean": 0.04,
+          "sd": null,
+          "sdAssumed": false
+        }
+      }
+    },
+    {
+      "playerId": "demo-p:rorypemberline:te",
+      "season": 2026,
+      "week": 17,
+      "opp": "PIK",
+      "status": "active",
+      "origin": "demo",
+      "updatedAt": "2026-12-29T19:49:09.635Z",
+      "comps": {
+        "recYds": {
+          "mean": 47,
+          "sd": 24,
+          "sdAssumed": false
+        },
+        "recTD": {
+          "mean": 0.38,
+          "sd": null,
+          "sdAssumed": false
+        },
+        "rec": {
+          "mean": 4.5,
+          "sd": null,
+          "sdAssumed": false
+        },
+        "tgt": {
+          "mean": 6,
+          "sd": null,
+          "sdAssumed": false
+        },
+        "longRec": {
+          "mean": 19,
+          "sd": 9,
+          "sdAssumed": false
+        },
+        "fumLost": {
+          "mean": 0.03,
+          "sd": null,
+          "sdAssumed": false
+        }
+      }
+    },
+    {
+      "playerId": "demo-p:silasquarrant:wr",
+      "season": 2026,
+      "week": 17,
+      "opp": "NVA",
+      "status": "questionable",
+      "origin": "demo",
+      "updatedAt": "2026-12-29T19:49:09.635Z",
+      "comps": {
+        "recYds": {
+          "mean": 51,
+          "sd": 31,
+          "sdAssumed": false
+        },
+        "recTD": {
+          "mean": 0.33,
+          "sd": null,
+          "sdAssumed": false
+        },
+        "rec": {
+          "mean": 3.6,
+          "sd": null,
+          "sdAssumed": false
+        },
+        "tgt": {
+          "mean": 6.4,
+          "sd": null,
+          "sdAssumed": false
+        },
+        "longRec": {
+          "mean": 26,
+          "sd": 14,
+          "sdAssumed": false
+        },
+        "fumLost": {
+          "mean": 0.03,
+          "sd": null,
+          "sdAssumed": false
+        }
+      }
+    },
+    {
+      "playerId": "demo-p:owenbrakefield:rb",
+      "season": 2026,
+      "week": 17,
+      "opp": "CST",
+      "status": "inactive",
+      "origin": "demo",
+      "updatedAt": "2026-12-29T19:49:09.635Z",
+      "comps": {
+        "rushYds": {
+          "mean": 41,
+          "sd": 24,
+          "sdAssumed": false
+        },
+        "rushTD": {
+          "mean": 0.3,
+          "sd": null,
+          "sdAssumed": false
+        },
+        "car": {
+          "mean": 9.8,
+          "sd": 3.6,
+          "sdAssumed": false
+        },
+        "recYds": {
+          "mean": 14,
+          "sd": 13,
+          "sdAssumed": false
+        },
+        "recTD": {
+          "mean": 0.06,
+          "sd": null,
+          "sdAssumed": false
+        },
+        "rec": {
+          "mean": 1.9,
+          "sd": null,
+          "sdAssumed": false
+        },
+        "tgt": {
+          "mean": 2.4,
+          "sd": null,
+          "sdAssumed": false
+        },
+        "longRush": {
+          "mean": 13,
+          "sd": 8,
+          "sdAssumed": false
+        },
+        "longRec": {
+          "mean": 9,
+          "sd": 7,
+          "sdAssumed": false
+        },
+        "fumLost": {
+          "mean": 0.06,
+          "sd": null,
+          "sdAssumed": false
+        }
+      }
+    }
+  ]
+}

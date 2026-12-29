@@ -1,20 +1,23 @@
-import { Component, type ReactNode, useEffect, useState } from "react";
+import { Component, type ReactNode, useEffect, useRef, useState } from "react";
 import { exportBackup } from "../domain/persist.ts";
-import { dismissProblem, getState, useStore } from "../state/store.ts";
-import { Board } from "./Board.tsx";
-import { useAutoFill } from "../state/autofill.ts";
 import { needsMe } from "../domain/remote.ts";
 import { takeInvite, useSocial, useSync } from "../net/social.ts";
+import { useAutoFill } from "../state/autofill.ts";
+import { dismissProblem, getState, useStore } from "../state/store.ts";
+import { Wordmark } from "./art.tsx";
+import { Board } from "./Board.tsx";
 import { Buddies } from "./Buddies.tsx";
 import { Builder } from "./Builder.tsx";
+import { copy, go, type View, VIEWS } from "./bits.tsx";
 import { Calculator } from "./Calculator.tsx";
-import { Challenges, closeChallenge, SlipPanel } from "./Challenges.tsx";
-import { copy, go, Icon, Mark, type View, VIEWS } from "./bits.tsx";
+import { Challenges, closeChallenge } from "./Challenges.tsx";
 import { Results } from "./Results.tsx";
 import { Rosters } from "./Rosters.tsx";
 import { SettingsView } from "./Settings.tsx";
 
 const NAMES: Record<View, string> = { matchups: "Matchups", builder: "Builder", rosters: "Rosters", challenges: "Challenges", buddies: "Buddies", calculator: "Calculator", results: "Results", settings: "Settings", more: "More" };
+/** On narrow screens these live under More. */
+const DEEP: View[] = ["buddies", "calculator", "results", "settings"];
 const read = (): View => { if (takeInvite()) return "buddies"; const h = location.hash.slice(1) as View; return VIEWS.includes(h) ? h : "matchups"; };
 
 export class Boundary extends Component<object, { error: string | null }> {
@@ -33,8 +36,16 @@ export function App() {
   useSync();
   const social = useSocial();
   const [view, setView] = useState<View>(read);
+  const at = useRef(view);
   useEffect(() => {
-    const f = () => { setView(read()); window.scrollTo(0, 0); document.getElementById("main")?.focus({ preventScroll: true }); };
+    const f = () => {
+      const v = read();
+      if (v === at.current) return;
+      at.current = v;
+      setView(v);
+      window.scrollTo(0, 0);
+      document.getElementById("main")?.focus({ preventScroll: true });
+    };
     window.addEventListener("hashchange", f);
     return () => window.removeEventListener("hashchange", f);
   }, []);
@@ -42,18 +53,21 @@ export function App() {
   const waiting = state.challenges.filter(needsMe).length;
   const live = social.me ? waiting : state.challenges.filter((c) => c.status === "open" || c.status === "accepted").length;
   const asked = social.asks.filter((a) => !a.mine).length;
+  const demo = state.rosters.some((r) => r.demo && (r.id === state.rosterA || r.id === state.rosterB));
+  const tap = (v: View) => () => { if (v === "challenges") closeChallenge(); if (v === view) window.dispatchEvent(new Event("bb-home")); };
   const link = (v: View, cls = "") => (
-    <a key={v} href={`#${v}`} className={cls} onClick={v === "challenges" ? closeChallenge : undefined} aria-current={view === v || (v === "more" && (view === "results" || view === "settings" || view === "calculator" || view === "buddies")) ? "page" : undefined}>
-      <Icon name={v} /><span>{NAMES[v]}</span>{v === "challenges" && live > 0 && <b className="count" aria-label={social.me ? `${live} waiting on you` : `${live} in play`}>{live}</b>}{((v === "buddies") || (v === "more" && cls === "phone")) && asked > 0 && <b className="count" aria-label={`${asked} buddy request${asked > 1 ? "s" : ""}`}>{asked}</b>}
+    <a key={v} href={`#${v}`} className={cls} onClick={tap(v)} aria-current={view === v ? "page" : v === "more" && DEEP.includes(view) ? "true" : undefined}>
+      {NAMES[v]}{v === "challenges" && live > 0 && <b className="count" aria-label={social.me ? `${live} waiting on you` : `${live} in play`}>{live}</b>}{(v === "buddies" || v === "more") && asked > 0 && <b className="count" aria-label={`${asked} buddy request${asked > 1 ? "s" : ""}`}>{asked}</b>}
     </a>
   );
   return (
-    <div className={`app ${view}`}>
+    <div className={`app on-${view}`}>
       <a className="skip" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById("main")?.focus(); }}>Skip to content</a>
-      <nav aria-label="Main">
-        <div className="brand"><Mark /><span>Buddy Bets</span></div>
-        {link("matchups")}{link("builder")}{link("rosters")}{link("challenges")}{link("buddies", "desk")}{link("calculator", "desk")}{link("results", "desk")}{link("settings", "desk")}{link("more", "phone")}
-      </nav>
+      <header className="top"><div>
+        <a className="home" href="#matchups" onClick={tap("matchups")} aria-label="Buddy Bets, go to matchups"><Wordmark /></a>
+        <nav aria-label="Main">{link("matchups")}{link("builder")}{link("rosters")}{link("challenges")}{DEEP.map((v) => link(v, "deep"))}{link("more", "shallow")}</nav>
+        <small className="edition">{demo && <>Demo <i>/</i> </>}Wk {state.week}</small>
+      </div></header>
       <main id="main" tabIndex={-1}>
         {problem && <div className="notice warn" role="alert"><p>{problem}</p><button type="button" onClick={dismissProblem}>Dismiss</button></div>}
         {view === "matchups" && <Board />}
@@ -64,10 +78,14 @@ export function App() {
         {view === "calculator" && <Calculator />}
         {view === "results" && <Results />}
         {view === "settings" && <SettingsView />}
-        {view === "more" && <><h1>More</h1><div className="stack"><button type="button" className="big" onClick={() => go("buddies")}><Icon name="buddies" /><span><b>Buddies</b>{social.me ? `Signed in as ${social.me.name}. Invites, requests and head-to-head scores` : "Pick a username and link up to compete"}</span></button><button type="button" className="big" onClick={() => go("calculator")}><Icon name="calculator" /><span><b>Stat line calculator</b>Score a stat line, compare two, and see the odds of hitting it</span></button><button type="button" className="big" onClick={() => go("results")}><Icon name="results" /><span><b>Results</b>Records, points and finished challenges</span></button><button type="button" className="big" onClick={() => go("settings")}><Icon name="settings" /><span><b>Settings</b>Scoring, odds, model and your data</span></button></div></>}
+        {view === "more" && <><h1>More</h1><ul className="ruled">
+          <More v="buddies" title="Buddies" text={social.me ? `Signed in as ${social.me.name}. Invites, requests and head-to-head scores` : "Pick a username and link up to compete"} />
+          <More v="calculator" title="Stat line calculator" text="Score a stat line, compare two, and see the odds of hitting it" />
+          <More v="results" title="Results" text="Records, points and finished challenges" />
+          <More v="settings" title="Settings" text="Scoring, odds, model and your data" /></ul></>}
       </main>
-      {(view === "matchups" || view === "builder") && state.challenges.length > 0 && <SlipPanel />}
       <div className="toast" role="status" aria-live="polite">{toast && <span key={toast.id}>{toast.text}</span>}</div>
     </div>
   );
 }
+const More = ({ v, title, text }: { v: View; title: string; text: string }) => <li><button type="button" className="rowlink" onClick={() => go(v)}><span className="who"><b>{title}</b><small>{text}</small></span><span aria-hidden="true">→</span></button></li>;

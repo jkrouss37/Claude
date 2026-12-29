@@ -9,7 +9,7 @@ import { type Finder, joinScan, matchRows, mergeScans, type Scan, scanText, type
 import { heldNfl, loadNfl } from "../providers/nfl.ts";
 import { canRead, checkImage, readImage } from "../providers/ocr.ts";
 import { say, update, useApp } from "../state/store.ts";
-import { Confirm, Dialog, Face, Field, FileButton, fileSlug, Icon, Seg, TextOut, when } from "./bits.tsx";
+import { Confirm, Dialog, Field, FileButton, fileSlug, Icon, Seg, TextOut, when } from "./bits.tsx";
 import { Empty, pendingAdd, SCORING, sessionStart, WeekPick } from "./Board.tsx";
 
 const SLOT_LIST = ["QB", "RB", "WR", "TE", "FLEX", "SF", "K", "DST", "DL", "LB", "DB", "BN", "IR"];
@@ -161,7 +161,7 @@ function AddRoster({ kind, first, onDone }: { kind: "mine" | "friend"; first: Ha
 
   return (
     <>
-      <div className="title-row"><h1>{kind === "mine" ? "Add your roster" : "Add a friend's roster"}</h1><button type="button" className="ghost" onClick={() => { drop(); onDone(); }}>Cancel</button></div>
+      <div className="title-row"><h1>{kind === "mine" ? "Add your roster" : "Add a friend's roster"}</h1><button type="button" className="textlink" onClick={() => { drop(); onDone(); }}>Cancel</button></div>
       {!rows ? <>
         <Seg<Method> label="How to add players" value={method} options={[["screenshot", "Screenshot"], ["paste", "Paste"], ["csv", "CSV"], ["manual", "Type"]]} onPick={(m) => { setMethod(m); setError(""); }} />
         {method === "screenshot" && <section className={`drop ${over ? "over" : ""}`} onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); const f = [...e.dataTransfer.files]; if (f.length) void onImages(f); }}>
@@ -219,17 +219,16 @@ function RosterDetail({ r, onBack }: { r: Roster; onBack: () => void }) {
   };
   return (
     <>
-      <div className="title-row"><h1>{r.name}</h1><button type="button" className="ghost" onClick={onBack}>All rosters</button></div>
+      <div className="title-row"><h1>{r.name}</h1><button type="button" className="textlink" onClick={onBack}>← All rosters</button></div>
       <div className="grid2"><Field label="Roster name">{(id) => <input id={id} value={r.name} maxLength={60} onChange={(e) => set({ name: e.target.value || " " })} />}</Field><Field label="Owner">{(id) => <input id={id} value={r.owner} maxLength={40} onChange={(e) => set({ owner: e.target.value || " " })} />}</Field><Field label="League">{(id) => <input id={id} value={r.league} maxLength={60} onChange={(e) => set({ league: e.target.value })} />}</Field><Field label="Scoring">{(id) => <select id={id} value={r.scoring} onChange={(e) => set({ scoring: e.target.value as Roster["scoring"] })}>{SCORING.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select>}</Field></div>
       <div className="title-row"><h2>Players</h2><WeekPick /></div>
-      <ul className="slots">{r.slots.map((x) => {
+      {([["Starters", r.slots.filter((x) => !isBench(x.slot))], ["Bench", r.slots.filter((x) => isBench(x.slot))]] as const).map(([name, list]) => list.length > 0 && <section key={name}><h3 className="divider">{name} <small>{list.length}</small></h3><ul className="slots">{list.map((x) => {
         const p = s.players[x.playerId];
         const j = s.projections[projKey(x.playerId, s.season, s.week)];
         const c = Object.keys(j?.comps ?? {}).length;
-        return <li key={x.playerId}><Face name={p.name} /><span className="who"><b>{p.name}</b><small>{[p.position, p.team, j?.status && j.status !== "active" ? j.status : "", c ? (j?.origin === "stats" ? "from season stats" : `${c} projections`) : "no numbers yet"].filter(Boolean).join(", ")}</small></span>
-          <select aria-label={`${p.name} slot`} value={x.slot} onChange={(e) => set({ slots: r.slots.map((y) => (y === x ? { ...y, slot: e.target.value } : y)) })}>{[...new Set([...SLOT_LIST, x.slot])].map((v) => <option key={v}>{v}</option>)}</select>
-          <button type="button" onClick={() => setEdit(p.id)} aria-label={`Projections for ${p.name}`}>Projections</button><button type="button" className="round" aria-label={`Remove ${p.name}`} onClick={() => { set({ slots: r.slots.filter((y) => y !== x) }); say(`${p.name} removed`); }}><Icon name="close" /></button></li>;
-      })}</ul>
+        return <li key={x.playerId} className={j && (j.status === "inactive" || j.status === "bye") ? "out" : ""}><select aria-label={`${p.name} slot`} value={x.slot} onChange={(e) => set({ slots: r.slots.map((y) => (y === x ? { ...y, slot: e.target.value } : y)) })}>{[...new Set([...SLOT_LIST, x.slot])].map((v) => <option key={v}>{v}</option>)}</select><span className="who"><b>{p.name}</b><small>{[p.position, p.team, j?.status && j.status !== "active" ? j.status : "", c ? (j?.origin === "stats" ? "from season stats" : `${c} projections`) : "no numbers yet"].filter(Boolean).join(", ")}</small></span>
+          <button type="button" onClick={() => setEdit(p.id)} aria-label={`Projections for ${p.name}`}>Numbers</button><button type="button" className="round" aria-label={`Remove ${p.name}`} onClick={() => { set({ slots: r.slots.filter((y) => y !== x) }); say(`${p.name} removed`); }}><Icon name="close" /></button></li>;
+      })}</ul></section>)}
       <section className="finish"><h2>Add a player</h2><div className="edit-rows single"><input aria-label="New player name" placeholder="Player name" value={n} maxLength={60} onChange={(e) => setN(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") addOne(); }} /><select aria-label="New player position" value={pos} onChange={(e) => setPos(e.target.value as Position)}>{POSITIONS.map((p) => <option key={p}>{p}</option>)}</select><input aria-label="New player team" className="tm" placeholder="Team" value={tm} maxLength={5} onChange={(e) => setTm(e.target.value.toUpperCase())} /><button type="button" className="go" onClick={addOne}>Add</button></div></section>
       <div className="row"><button type="button" onClick={() => setShare(true)}>Export this roster</button></div>
       {edit && <ProjectionEditor id={edit} onClose={() => setEdit(null)} />}

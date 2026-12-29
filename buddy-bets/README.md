@@ -106,7 +106,7 @@ tests, e2e     automated tests
 examples       files to import
 ```
 
-Fonts are Inter and Archivo Black, under the SIL Open Font License.
+Fonts are Inter and Barlow Condensed, under the SIL Open Font License.
 
 ## The live site
 

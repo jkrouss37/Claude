@@ -10,8 +10,8 @@ import { localDb } from "./local-db.mjs";
 import { source } from "./sources.mjs";
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
-const dist = path.join(root, "dist");
 const arg = (n, d) => { const i = process.argv.indexOf(`--${n}`); return i < 0 ? d : process.argv[i + 1]; };
+const dist = path.resolve(arg("dir", path.join(root, "dist")));
 const port = Number(arg("port", process.env.PORT ?? 5173));
 const host = arg("host", "127.0.0.1");
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".woff": "font/woff", ".webmanifest": "application/manifest+json", ".json": "application/json", ".csv": "text/csv", ".txt": "text/plain; charset=utf-8", ".wasm": "application/wasm", ".map": "application/json", ".gz": "application/gzip" };

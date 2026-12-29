@@ -10,9 +10,9 @@ Built December 29, 2026. The brief called the app Sidebet; it was renamed Buddy 
 | Project rules | `npm run lint` | 35 files, 0 problems |
 | Unit and integration | `npm test` | 82 of 82 pass |
 | Production build | `npm run build` | Succeeds. Single-file copy is 500 KB |
-| Browser flows in Chrome | `npm run test:e2e` | 23 of 23 pass |
+| Browser flows in Chrome | `npm run test:e2e` | 35 of 35 pass |
 
-The browser run covers 390x844, 768x1024 and 1440x900. On each it checks every screen for sideways overflow, text contrast of at least 4.5:1, labeled controls, and controls at least 40px tall. It ends by requiring zero console errors or warnings. Screenshots are in `docs/screenshots`.
+The browser run covers 320, 390, 720 (200% zoom), 768, 820, 1024 and 1440 wide, plus phone landscape. On each it checks every screen for sideways overflow, text contrast of at least 4.5:1, labeled controls, and controls at least 40px tall. It ends by requiring zero console errors or warnings. Screenshots are in `docs/screenshots`.
 
 The brief's reference case is an automated test in both the engine and the browser: +29.5 at -110/-110 with a spread of 25 gives 57.926% and -138/+138 at +34.5, the reverse at +24.5, and +100 each at +29.5.
 
