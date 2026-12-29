@@ -1,6 +1,6 @@
 # UI overhaul: matchups and buddies
 
-Follows `docs/ui-overhaul/Buddy-Bets-Claude.md` and `docs/ui-overhaul/Buddies-Claude.md` (handoff branch at a0f5633). Not released. The public site is still build `app-HM4VG4TP.js`.
+Follows `docs/ui-overhaul/Buddy-Bets-Claude.md` and `docs/ui-overhaul/Buddies-Claude.md` (handoff branch at a0f5633). Released December 29, 2026 after review, as build `app-X336PEC7.js` (site branch commit 9a3903e). To go back, set `SITE` to commit bcb3048 with that commit's file list.
 
 ## Source and changes
 

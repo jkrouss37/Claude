@@ -114,6 +114,6 @@ https://buddy-bets.jkrouss37-ai-tools.workers.dev
 
 A Cloudflare Worker named `buddy-bets` serves the built files from branch `buddy-bets-site` of the public repo `jkrouss37/Claude`, pinned to one commit. See `hosting/README.md` for the Worker. It reads them through jsDelivr, then GitHub if that fails, and caches them. Keep the branch and keep the repo public.
 
-To update it: build, copy `dist/` onto that branch, push, then change `REF` and the file names in `FILES` in the Worker. The Worker also serves `/data`, so a plain static host would lose season stats.
+To update it: build, copy `dist/` onto that branch, push, then change `ref` and `files` in the Worker's `SITE` setting (keep the `DB` binding). The Worker also serves `/data`, so a plain static host would lose season stats.
 
 `public/ocr/selftest.js` checks the reader after a deployment.
