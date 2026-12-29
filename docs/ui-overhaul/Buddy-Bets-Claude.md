@@ -1,5 +1,7 @@
 # Buddy Bets | Claude implementation assignment
 
+**Required linking supplement** — Read [Buddies-Claude.md](Buddies-Claude.md) and open [Buddies.html](Buddies.html) alongside the matchup prototype. Implement both assignments together using the latest linking-enabled source. The handoff branch contains an older compiled snapshot. Preserve #buddies, invite routing and shared challenges. The linking supplement takes precedence for these flows.
+
 Implement this redesign end to end in the existing Buddy Bets source project. Open the attached Buddy-Bets.html in a browser first at 390 and 1280 px. Treat it as the visual and interaction reference. Extract the CSS and SVG directly. The large font data blocks can be skipped when reading. Work through implementation, tests and review without stopping after a plan. Leave a reviewable branch and build. Do not release or overwrite the public site.
 
 ## Locate the right app
