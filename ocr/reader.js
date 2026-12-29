@@ -9,7 +9,11 @@ function start() {
     tell("progress", { p: 0.05, label: "Loading the reader (first time only)" });
     const words = fetch("./eng.traineddata.gz").then((r) => {
       if (!r.ok) throw new Error("The reader's language file didn't load.");
-      return new Response(r.body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
+      return r.arrayBuffer();
+    }).then((b) => {
+      // Some hosts unpack .gz files on the way, so look before unpacking.
+      const head = new Uint8Array(b, 0, 2);
+      return head[0] === 0x1f && head[1] === 0x8b ? new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer() : b;
     });
     importScripts(WebAssembly.validate(SIMD) ? "./tesseract-core-simd-lstm.wasm.js" : "./tesseract-core-lstm.wasm.js");
     const core = await self.TesseractCore({ TesseractProgress: (n) => tell("percent", { n }), print() {}, printErr() {} });
