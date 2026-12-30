@@ -5,6 +5,7 @@ import { event, inboxCalls, inboxNews } from "./events.js";
 import { autoRows, byHand, ingest, ledgerRow, planAuto, sign, work } from "./grade.js";
 import { forgetMember, leagueCalls, leagueList, openLeagueCalls, pairingFor } from "./leagues.js";
 import { count, DAY, Fail, no, packed, pair, parse, plain, random, sha, tally, text } from "./lib.js";
+import { pull } from "./pull.js";
 import { deliver, publicKey, pushCalls } from "./push.js";
 import { cutShares, shareCalls, shareNews } from "./shares.js";
 import { sleeper } from "./sleeper.js";
@@ -241,9 +242,11 @@ const signedIn = {
 };
 
 /** Background work: grade what's waiting, then send alerts. Called after changes and on a timer. */
-export async function tick(db, env, now = Date.now()) {
-  const g = await work(db, env, now);
-  await deliver(db, env, now);
+export async function tick(db, env, now = Date.now(), timer = true) {
+  // New stats take a turn to themselves, to stay inside the free plan's 50 queries.
+  const read = timer ? await pull(db, env, now).catch(() => 0) : 0;
+  const g = await work(db, env, now, read ? 2 : 4);
+  if (!read) await deliver(db, env, now);
   return g;
 }
 /**

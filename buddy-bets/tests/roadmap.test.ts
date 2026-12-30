@@ -132,6 +132,28 @@ describe("automatic results", () => {
   const soon = () => new Promise((ok) => { clock = Math.max(clock, Date.now()); setTimeout(ok, 40); });
   const view = async (u: User, id: string) => fromBet((await news(u)).bets.find((b) => b.id === id)!, u.id)!;
 
+  test("the published files settle a challenge with no key, survive stale copies, and stay inside the query limit", async () => {
+    const x = await start(); await x.accept(); await soon(); const env = x.s.env as Record<string, unknown>;
+    const files: Record<string, string> = {}; let down = false; let reads = 0;
+    env.ingestSecret = undefined; env.statsUrl = "https://files.test/x"; env.fetch = async (u: string) => { reads++; const t = files[String(u).replace("https://files.test/x/", "")]; return down || t === undefined ? new Response("", { status: 503 }) : new Response(t); };
+    const digest = async (t: string) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(t)))].map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 24);
+    const publish = async (at: number, ...gs: FeedGame[]) => { const list: Record<string, string> = {}; for (const { asOf: _a, ...g } of gs) { const t = JSON.stringify(g); files[`games/${g.id}.json`] = t; list[g.id] = await digest(t); } files["index.json"] = JSON.stringify({ v: 1, at: new Date(at).toISOString(), source: "nflverse", season: 2026, games: list }); };
+    const g1 = done(G1, [[a1, { recYds: 62 }], [b1, { recYds: 96 }]]); const other = Array.from({ length: 12 }, (_, i) => ({ ...done(G2, []), id: `2026_16_AA${String.fromCharCode(65 + i)}_BBB` }));
+    down = true; await x.s.tick(); assert.equal((await x.bet()).state, "accepted", "an outage changes nothing"); down = false;
+    await publish(Date.now(), g1, ...other); const good = files[`games/${G1}.json`]; files[`games/${G1}.json`] = good.replace("62", "99");
+    await x.s.tick(); assert.equal((await x.bet()).state, "accepted", "a file that doesn't match the list is left for later"); files[`games/${G1}.json`] = good;
+    let n = 0; const db = x.s.db as unknown as Record<string, any>; const prepare = db.prepare.bind(db); const batch = db.batch.bind(db); let most = 0;
+    const wrap = (q: any): any => new Proxy(q, { get: (t, k) => (k === "bind" ? (...a: unknown[]) => wrap(t.bind(...a)) : k === "raw!" ? t : ["run", "all", "first"].includes(String(k)) ? (...a: unknown[]) => { n++; return t[k](...a); } : typeof t[k] === "function" ? t[k].bind(t) : t[k]) });
+    db.prepare = (q: string) => wrap(prepare(q)); db.batch = (qs: any[]) => { n += qs.length; return batch(qs.map((q) => q["raw!"] ?? q)); };
+    for (let i = 0; i < 6; i++) { n = 0; await x.s.tick(); most = Math.max(most, n); }
+    db.prepare = prepare; db.batch = batch; assert.ok(most <= 50, `${most} queries`);
+    let v = await view(x.a, x.id); assert.equal(v.result!.outcome, "A"); assert.equal(v.remote!.track!.state, "provisional"); assert.equal((await news(x.a)).inbox.filter((i) => i.kind === "completed").length, 1);
+    const before = reads; await x.s.tick(); assert.equal(reads - before, 1, "nothing new means one small read");
+    await publish(Date.now() - 6e7, done(G1, [[a1, { recYds: 10 }], [b1, { recYds: 96 }]])); await x.s.tick(); assert.equal((await view(x.a, x.id)).result!.outcome, "A", "an older list is ignored");
+    await publish(Date.now() + 50, done(G1, [[a1, { recYds: 60 }], [b1, { recYds: 96 }]])); await x.s.tick(Date.now() + 100); v = await view(x.a, x.id); assert.equal(v.result!.outcome, "B"); assert.equal((await news(x.b)).inbox.filter((i) => i.kind === "corrected").length, 1);
+    // Seen again after the correction window with nothing changed: now it's final.
+    const late = kick + 16 * D; await publish(late, done(G1, [[a1, { recYds: 60 }], [b1, { recYds: 96 }]])); await x.s.tick(late + 10); await x.s.tick(late + 20); assert.equal((await x.bet()).track.state, "final");
+  });
   test("settles with both phones closed, tells both once, and corrects once", async () => {
     const x = await start(); await x.accept(); await soon();
     await x.s.feed(done(G1, [[a1, { recYds: 62 }], [b1, { recYds: 96 }]]));

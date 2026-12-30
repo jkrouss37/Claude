@@ -9,7 +9,8 @@ One Cloudflare Worker (`buddy-bets`) serves the site and `/api`. One D1 database
 | `DB` | D1 binding | The database |
 | `SITE` | Text | `{"ref": commit, "files": [...]}` |
 | `FLAGS` | Text | Comma list of switched-on parts. Empty means today's behavior |
-| `INGEST_SECRET` | Secret | Signs the stats job. `scoring` stays off without it |
+| `STATS_URL` | Text | Where published stats are read from. `scoring` needs this or `INGEST_SECRET` |
+| `INGEST_SECRET` | Secret | Optional. Signs operator calls and the older stats job |
 | `VAPID` | Secret | Push key as JSON. `push` stays off without it |
 | `CONTACT` | Text | Contact address sent to push services |
 | `CORRECTION_DAYS` | Text | Days before a result is final. 7 if unset |
@@ -26,14 +27,18 @@ Make a push key: `node -e 'crypto.subtle.generateKey({name:"ECDSA",namedCurve:"P
 4. Upload `dist-server/worker.js` with `FLAGS` empty and the old `SITE`. Check sign in, sync and an old challenge.
 5. Point `SITE` at the new commit. Check again.
 6. Switch on `sharing,sleeper,leagues,counter,funnel`.
-7. Set `INGEST_SECRET`, add a cron trigger `*/5 * * * *`, start the stats job, then switch on `scoring`.
+7. Start the stats job, set `STATS_URL`, add a cron trigger `*/5 * * * *`, then switch on `scoring`.
 8. Set `VAPID` and switch on `push` last, after testing on a real phone.
 
 ## Stats job
 
-`scripts/ingest.ts` reads the public nflverse files and sends signed results. It runs outside Cloudflare because reading those files takes more time than the free plan allows. `docs/stats-job.example.yml` is a GitHub Actions timer for it. It is off: it only runs once it's copied to `.github/workflows/` on the default branch with the `BUDDY_INGEST_SECRET` secret set.
+`docs/stats-job.example.yml` is a GitHub Actions timer. It runs `scripts/ingest.ts` with `STATS_OUT`, which writes one small file a game plus a list, and replaces the `buddy-bets-stats` branch with them. The Worker's five-minute timer reads that list from `STATS_URL` and fetches up to four changed games at a time. No key is needed. It runs outside Cloudflare because reading the full season files takes more time than the free plan allows.
 
-If the job stops, nothing breaks. Challenges say they're waiting for stats, and people can still enter results together.
+Anyone who can push to the repository can change results, the same people who can already change the site.
+
+GitHub can switch off timers in a public repository after 60 days without activity. Start it again under Actions each August. If the job stops, nothing breaks: challenges say they're waiting for stats, and people can still enter results together.
+
+The older way still works too: `INGEST_SECRET` and `SITE_URL` send signed results straight to the Worker.
 
 ## Going back
 

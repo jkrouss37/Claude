@@ -1,5 +1,5 @@
-# Example only. It does nothing here. Copy it to .github/workflows/ on the default branch to use it,
-# and add a repository secret named BUDDY_INGEST_SECRET that matches the Worker's INGEST_SECRET.
+# Publishes finished NFL stats for Buddy Bets to the buddy-bets-stats branch, where the site reads them.
+# It needs no keys. It only runs from .github/workflows/ on the default branch.
 name: Buddy Bets stats
 on:
   workflow_dispatch:
@@ -8,10 +8,10 @@ on:
     - cron: "17 * * 9-12,1,2 0,1,2,5"
     - cron: "17 9,18 * 9-12,1,2 3,4,6"
 permissions:
-  contents: read
+  contents: write
 concurrency: buddy-bets-stats
 jobs:
-  send:
+  publish:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -21,6 +21,11 @@ jobs:
         with: { node-version: "22" }
       - run: node --experimental-strip-types scripts/ingest.ts
         working-directory: buddy-bets
-        env:
-          SITE_URL: https://buddy-bets.jkrouss37-ai-tools.workers.dev
-          INGEST_SECRET: ${{ secrets.BUDDY_INGEST_SECRET }}
+        env: { STATS_OUT: "${{ runner.temp }}/stats" }
+      # One commit, replaced each time, so the branch never grows. Only this branch is touched.
+      - run: |
+          cd "$RUNNER_TEMP/stats"
+          git init -q -b buddy-bets-stats
+          git add -A
+          git -c user.name="Buddy Bets stats" -c user.email="noreply@github.com" commit -qm "Stats $(date -u +%FT%TZ)"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" buddy-bets-stats

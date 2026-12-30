@@ -20,8 +20,8 @@ function setup(env) {
   let vapid = null;
   try { vapid = env.VAPID ? JSON.parse(env.VAPID) : null; } catch { vapid = null; }
   if (!vapid) flags.delete("push");
-  if (!env.INGEST_SECRET) flags.delete("scoring");
-  held = { flags, vapid, contact: env.CONTACT || "https://buddy-bets.jkrouss37-ai-tools.workers.dev/", ingestSecret: env.INGEST_SECRET, correctionDays: Number(env.CORRECTION_DAYS) || 7, fetch: (...a) => fetch(...a) };
+  if (!env.INGEST_SECRET && !env.STATS_URL) flags.delete("scoring");
+  held = { flags, vapid, contact: env.CONTACT || "https://buddy-bets.jkrouss37-ai-tools.workers.dev/", ingestSecret: env.INGEST_SECRET, statsUrl: env.STATS_URL, correctionDays: Number(env.CORRECTION_DAYS) || 7, fetch: (...a) => fetch(...a) };
   return held;
 }
 export default {
@@ -32,7 +32,7 @@ export default {
       const e = setup(env);
       const name = url.pathname.slice(5);
       const r = await api(req, env.DB, name, e);
-      if (e.flags.size && (name === "send" || name === "act")) ctx.waitUntil(tick(env.DB, e).catch(() => {}));
+      if (e.flags.size && (name === "send" || name === "act")) ctx.waitUntil(tick(env.DB, e, Date.now(), false).catch(() => {}));
       return r;
     }
     if (req.method !== "GET" && req.method !== "HEAD") return plain(405, "Method not allowed");
