@@ -1,0 +1,31 @@
+# Publishes finished NFL stats for Buddy Bets to the buddy-bets-stats branch, where the site reads them.
+# It needs no keys. It only runs from .github/workflows/ on the default branch.
+name: Buddy Bets stats
+on:
+  workflow_dispatch:
+  schedule:
+    # Hourly on game days and the morning after, then twice a day for corrections. Times are UTC.
+    - cron: "17 * * 9-12,1,2 0,1,2,5"
+    - cron: "17 9,18 * 9-12,1,2 3,4,6"
+permissions:
+  contents: write
+concurrency: buddy-bets-stats
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: buddy-bets-roadmap }
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
+      - run: node --experimental-strip-types scripts/ingest.ts
+        working-directory: buddy-bets
+        env: { STATS_OUT: "${{ runner.temp }}/stats" }
+      # One commit, replaced each time, so the branch never grows. Only this branch is touched.
+      - run: |
+          cd "$RUNNER_TEMP/stats"
+          git init -q -b buddy-bets-stats
+          git add -A
+          git -c user.name="Buddy Bets stats" -c user.email="noreply@github.com" commit -qm "Stats $(date -u +%FT%TZ)"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" buddy-bets-stats
