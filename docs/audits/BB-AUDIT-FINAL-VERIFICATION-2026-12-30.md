@@ -1,0 +1,28 @@
+# Independent follow-up verification — December 30, 2026
+**Candidate:** `38164e5cf03f1619da0730c0a949ef7de5279e29`, branch `buddy-bets-audit-fixes`, report `buddy-bets/docs/audits/BB-AUDIT-FOLLOWUP-COMPLETION-2026-12-30.md`.
+
+**Verdict:** the nine previous audit regressions are now green. One narrow release-edge issue remains in the newly implemented vanished-game feed logic. Fix that issue, retest the exact candidate and proceed to controlled rollout rather than extending the audit scope. No change to production, the candidate or live flags.
+
+## Verified
+- Both the original 5-test and follow-up 4-test suites are byte-identical to my original test files. All nine pass.
+- Full suite on local Node 24.24, with pinned source, fixtures and in-memory D1 adapter: 252/254 pass. Both failures are missing React imports (autofill and paging), not observed assertion failures. Claude reports 254/254 plus 47 browser checks and typecheck/build/lint. Those browser/build checks were not independently rerun.
+- Max observed stats-run query count in the existing stress test: 40/50.
+- Downloaded exact candidate Worker and verified SHA-256 `44f0d20eceabfcc6fc9c81665a750eab368b05053cd749577bd909ceb3f92242`; Node syntax check passes. Not an independent bundle rebuild.
+- Ran the actual `scripts/ingest.ts` locally with the pinned saved nflverse CSVs: 79 files, 47 complete, 48 with rosters, zero scheduled without rosters, largest ~8 KB. No network/production writes.
+- The shared policy checks known schedule, trusted roster and previous game dependencies across send/counter/accept/sync. Suspended is treated as started, and remains started; postponements before play can wait for updated time; gone/cancelled games are refused; unmatched players close at weekly kickoff. Accepted challenges remain review/manual/auto-final depending on data, not automatic zeros. All 32 status combinations, migration tests and provider fixtures pass.
+
+## RELEASE-01 — Narrow remaining fix before deployment
+`hosting/pull.js:41–42,59–61,79–86`: vanished games are capped at 4 per tick. When 5 scheduled games vanish from an index and the surviving files are already current, 4 are marked unlisted, but `left` is computed only from changed-download count. It is zero, so future ticks return early on the same index. The fifth remains scheduled. Independent test creates six known games, publishes a newer index containing only the sixth unchanged game, then ticks four times. Actual: four of five disappeared games marked unlisted. Send/accept for roster players in the fifth missing game return HTTP 200/200. This directly violates the now agreed unlisted-game rule. Rare but real; does not require any real accounts.
+
+Fix the pending-work calculation/early-exit so all remaining disappeared games are processed, even if no downloads are needed and the index timestamp has not changed. A count or PER_RUN+1 query can keep a next-tick flag; ensure no starvation and stay within 50 queries. Verify all five eventually become unlisted, server refuses their offers, no legitimate surviving games are blocked, and healthy data continues. Consider a guard against partial/incomplete index publication and leave full health state honest. The existing single-vanished-game test does not cover this case.
+
+## RELEASE-02 — Legacy cached interface transition (not a server-integrity blocker)
+`hosting/kickoff.js: gateView` returns `closes` but does not consistently change `track.lock`. Actual prior live source `54de579` in `src/ui/Progress.tsx:14` checks only `remote.track.lock`, ignoring the new `closes` and `gate` fields. The candidate test labeled old app instead uses the intermediate client expression `closes ?? track.lock`. My reproduction created an automatic offer, then cancelled its first game before kickoff: actual pre-audit fromBet plus old closed() expression still displays it open, while candidate API rejects accept HTTP 409 and new client gate.open=false. Legacy manual offers have no track at all. Existing old app cannot parse the newly introduced unlisted status either. Server protection is correct; visual mismatch is temporary if site updates promptly. Require clients to reload to the new build before pilot and avoid claiming full old UI parity. Optionally normalize legacy track lock/status when feasible; do not compromise new server enforcement. The companion test uses the same legacy lock-only calculation, validated independently with the pinned old parser.
+
+## Gate
+- All nine original audit tests are closed. No need for another broad redesign or feature expansion.
+- Fix RELEASE-01 and either require a refresh or clearly document legacy UI transition for RELEASE-02. Re-run original nine and the new backlog test, entire normal CI and migrations. Confirm health ok and noRosters=0 before real users, update stats workflow, keep push off, preserve rollback bookmark. 
+- Candidate has no licensed live status. The owner status file and alarms are useful but need a named human monitoring cancellations/suspensions and clearing marks. Hold pilot for real two-phone, real roster, and actual results validation.
+- Completion report notes live Worker still 8744d6f7 with scoring on. The previous serious finality bug remains there until a new release; pursue this one small fix promptly.
+
+No real accounts, live status license, production writes, distributed D1 concurrency or real phones were tested. Copy sibling test to `buddy-bets/tests/release-edge.test.ts` and run from `buddy-bets`: `node --test --test-reporter=spec tests/release-edge.test.ts`. The first test records the old client transition mismatch; the second is the blocking regression, both intentionally red at this commit.
