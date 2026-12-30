@@ -151,8 +151,8 @@ var relevantComponents = (pos) => {
 };
 
 // src/domain/scoring.ts
-var base = (name, rec) => ({
-  name,
+var base = (name2, rec) => ({
+  name: name2,
   weights: { passYds: 0.04, passTD: 4, int: -2, rushYds: 0.1, rushTD: 6, recYds: 0.1, recTD: 6, rec, fumLost: -2, fg: 3, xp: 1 },
   bonuses: []
 });
@@ -355,7 +355,7 @@ var result = obj({
   enteredAt: iso
 });
 var remoteOffer = obj({ kind: oneOf(["result", "void"]), mine: bool, lines: record(finalLine, 10), source: str(120), reason: str(200) });
-var trackGame = obj({ id: str(30), home: str(5), away: str(5), kickoff: iso, status: oneOf(["scheduled", "live", "final", "postponed", "suspended", "cancelled"]), period: str(12), clock: str(12), complete: bool });
+var trackGame = obj({ id: str(30), home: str(5), away: str(5), kickoff: iso, status: oneOf(["scheduled", "live", "final", "postponed", "suspended", "cancelled", "unlisted"]), period: str(12), clock: str(12), complete: bool });
 var linesOf = record(finalLine, 10);
 var trackView = obj({
   state: oneOf(["scheduled", "live", "awaiting", "ready", "review", "provisional", "final"]),
@@ -384,6 +384,8 @@ var remote = obj({
   myTurn: withDefault(nullable(bool), () => null),
   /** Open offers: the first kickoff involved, when the server knows it. */
   closes: withDefault(nullable(num(0, 1e14)), () => null),
+  /** Open offers: can it still be accepted, and why not? The server's word. Null from a server that doesn't say. */
+  gate: withDefault(nullable(obj({ open: bool, why: str(300), note: str(300) })), () => null),
   counter: withDefault(nullable(obj({ line: decimalText, points: int(0, 1e6), pA: withDefault(nullable(num(0, 1)), () => null), pB: withDefault(nullable(num(0, 1)), () => null), pPush: withDefault(nullable(num(0, 1)), () => null), n: int(1, 99) })), () => null),
   league: withDefault(nullable(str(40)), () => null),
   proposal: nullable(remoteOffer),
@@ -610,14 +612,14 @@ function autoReason(c) {
   return "";
 }
 function track(c, auto, games, now) {
-  const all = [...c.sideA, ...c.sideB];
-  const ids = [...new Set(all.map((p) => auto.players[p.id]?.game).filter(Boolean))];
+  const all2 = [...c.sideA, ...c.sideB];
+  const ids = [...new Set(all2.map((p) => auto.players[p.id]?.game).filter(Boolean))];
   const gs = ids.map((i) => games[i]).filter((g) => !!g);
   const show = gs.map((g) => ({ id: g.id, home: g.home, away: g.away, kickoff: g.kickoff, status: g.status, period: g.period ?? "", clock: g.clock ?? "", complete: g.complete }));
   const lines = {};
   const missing = [];
   const wrong = [];
-  for (const p of all) {
+  for (const p of all2) {
     const a = auto.players[p.id];
     const g = a && games[a.game];
     const row = g?.players[a.nfl];
@@ -632,13 +634,15 @@ function track(c, auto, games, now) {
     }
     lines[p.id] = { total: null, comps: Object.fromEntries(need.map((k) => [k, String(row.s[k])])) };
   }
-  const filled = Object.fromEntries(all.map((p) => [p.id, lines[p.id] ?? { total: null, comps: Object.fromEntries(neededFor(c, p).map((k) => [k, "0"])) }]));
+  const filled = Object.fromEntries(all2.map((p) => [p.id, lines[p.id] ?? { total: null, comps: Object.fromEntries(neededFor(c, p).map((k) => [k, "0"])) }]));
   const t = tally2(c, filled);
   const totals = t.ok ? { a: decStr(t.A), b: decStr(t.B), margin: decStr(t.margin) } : { a: "0", b: "0", margin: decStr(dec(c.line)) };
   const updated = gs.map((g) => g.asOf).sort().at(-1) ?? null;
   const out2 = (state, reason = "") => ({ state, reason, games: show, ...totals, missing, lines, updated });
-  if (gs.length < ids.length || all.some((p) => !auto.players[p.id])) return out2("review", "A game or player in this challenge couldn't be matched to the stats.");
+  if (gs.length < ids.length || all2.some((p) => !auto.players[p.id])) return out2("review", "A game or player in this challenge couldn't be matched to the stats.");
   const off = gs.find((g) => g.status === "postponed" || g.status === "cancelled" || g.status === "suspended");
+  const gone = gs.find((g) => g.status === "unlisted");
+  if (gone) return out2("review", `${gone.away} at ${gone.home} isn't on the NFL schedule anymore. It may have been moved or cancelled. Agree on what happens next, or void it.`);
   if (off) return out2("review", `${off.away} at ${off.home} was ${off.status}. Agree on what happens next, or void it.`);
   if (wrong.length) return out2("review", `The stats for ${wrong.join(" and ")} don't match the player in this challenge.`);
   if (gs.every((g) => g.status === "final" && g.complete)) return missing.length ? out2("review", `There's no stat line for ${missing.join(" and ")}. ${missing.length > 1 ? "They" : "He"} may not have played. A missing line never counts as zero.`) : out2("ready");
@@ -653,6 +657,124 @@ function finalTime(kickoffs, days = 7) {
   const d = new Date(end);
   const thursday = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + ((4 - d.getUTCDay() + 7) % 7 || 7), 12);
   return Math.max(end + days * 864e5, thursday);
+}
+
+// src/domain/nfl.ts
+var fixTeam = (t) => t === "LA" ? "LAR" : t;
+
+// src/domain/rivalry.ts
+var seasonOf = (now) => {
+  const d = new Date(now);
+  return d.getUTCMonth() >= 7 ? d.getUTCFullYear() : d.getUTCFullYear() - 1;
+};
+function weekOf(now, last = 18) {
+  const y = seasonOf(now);
+  const labor = 1 + (8 - new Date(Date.UTC(y, 8, 1)).getUTCDay()) % 7;
+  return Math.max(1, Math.min(last, Math.floor((now - Date.UTC(y, 8, labor + 1, 9)) / (7 * 864e5)) + 1));
+}
+
+// hosting/kickoff.js
+var ALIAS = { JAC: "JAX", WSH: "WAS", GNB: "GB", KAN: "KC", SFO: "SF", NWE: "NE", NOR: "NO", TAM: "TB", LVR: "LV" };
+var team = (t) => {
+  const u = String(t ?? "").trim().toUpperCase();
+  return ALIAS[u] ?? fixTeam(u);
+};
+var BEGUN = ["live", "final", "suspended"];
+var OFF = ["cancelled", "unlisted"];
+var time2 = (g) => g.status === "scheduled" || g.status === "postponed" && g.orig !== null && g.kickoff !== g.orig ? g.kickoff : null;
+var begun = (g, now) => !!g.began || BEGUN.includes(g.status) || time2(g) !== null && time2(g) <= now;
+var name = (g) => `${g.away} at ${g.home}`;
+var all = async (q) => (await q.all()).results;
+var wk = (c) => c.season * 100 + c.week;
+async function gates(db, offers, now) {
+  if (!offers.length) return [];
+  const list = offers.map((o) => ({ ...o, players: [...o.c.sideA, ...o.c.sideB].filter((p) => !(o.c.demo && p.id.startsWith("demo-"))) }));
+  const weeks = JSON.stringify([...new Set(list.map((o) => wk(o.c)))]);
+  const games = await all(db.prepare("SELECT id, season, week, kickoff, status, orig, began, json_extract(body, '$.home') AS home, json_extract(body, '$.away') AS away, json_extract(body, '$.complete') AS done, json_type(body, '$.who') AS who FROM games WHERE season * 100 + week IN (SELECT value FROM json_each(?1)) OR id IN (SELECT value FROM json_each(?2))").bind(weeks, JSON.stringify([...new Set(list.flatMap((o) => o.kept ?? []))])));
+  const by = new Map(games.map((g) => [g.id, g]));
+  const inWeek = /* @__PURE__ */ new Map();
+  for (const g of games) {
+    const k = wk(g);
+    inWeek.set(k, [...inWeek.get(k) ?? [], g]);
+  }
+  const people2 = list.flatMap((o) => o.players);
+  const listed = new Set(games.filter((g) => g.who).map(wk));
+  const roster2 = listed.size ? await all(db.prepare("SELECT g.id, g.season, g.week, w.key AS nfl, json_extract(w.value, '$[0]') AS name, json_extract(w.value, '$[1]') AS position, json_extract(w.value, '$[2]') AS team FROM games g, json_each(g.body, '$.who') w WHERE g.season * 100 + g.week IN (SELECT value FROM json_each(?1)) AND json_extract(w.value, '$[0]') IN (SELECT value FROM json_each(?2))").bind(weeks, JSON.stringify([...new Set(people2.map((p) => nameKey(p.name)))]))) : [];
+  const bare = list.some((o) => inWeek.has(wk(o.c)) && !listed.has(wk(o.c)));
+  const played = bare || games.some((g) => g.done) ? await all(db.prepare(`SELECT g.id, g.season, g.week, p.key AS nfl, lower(json_extract(p.value, '$.n')) AS name, json_extract(p.value, '$.p') AS position, json_extract(p.value, '$.t') AS team FROM games g, json_each(g.body, '$.players') p WHERE ${bare ? "g.season IN (SELECT value / 100 FROM json_each(?1))" : "g.season * 100 + g.week IN (SELECT value FROM json_each(?1))"} AND lower(json_extract(p.value, '$.n')) IN (SELECT lower(value) FROM json_each(?2)) ORDER BY g.week`).bind(weeks, JSON.stringify([...new Set(people2.map((p) => p.name))]))) : [];
+  const others = list.some((o) => !inWeek.has(wk(o.c))) ? await all(db.prepare("SELECT season, week, kickoff, status, orig, began FROM games")) : [];
+  return list.map((o) => {
+    const { c, players } = o;
+    if (!players.length) return { closes: null, note: "", ids: [] };
+    const over = `Week ${c.week} of ${c.season} is already over, so it's too late for this challenge.`;
+    const slate = inWeek.get(wk(c)) ?? [];
+    const used = /* @__PURE__ */ new Map();
+    let weekly = null;
+    if (!slate.length) {
+      if (seasonOf(now) > c.season) return { why: over };
+      const later = others.filter((g) => wk(g) > wk(c));
+      if (later.some((g) => begun(g, now))) return { why: over };
+      if (others.some((g) => g.season === c.season) && seasonOf(now) === c.season && c.week <= weekOf(now, 22)) return { why: `The week ${c.week} schedule isn't loaded, so there's no telling whether games have started. Try again later, or pick another week.` };
+      weekly = Math.min(...later.map(time2).filter((t) => t !== null), Infinity);
+    }
+    for (const p of slate.length ? players : []) {
+      const key = nameKey(p.name);
+      const said = team(p.team);
+      const at = (t) => slate.filter((g) => g.home === t || g.away === t);
+      const rows = played.filter((x) => x.season === c.season && x.name === p.name.toLowerCase() && x.position === p.position);
+      const pick = (xs) => {
+        const same2 = xs.filter((x) => team(x.team) === said);
+        return same2.length ? same2 : xs;
+      };
+      let placed;
+      if (listed.has(wk(c))) placed = pick(roster2.filter((x) => wk(x) === wk(c) && x.name === key && x.position === p.position)).map((x) => by.get(x.id));
+      else {
+        const last = pick([...new Map(rows.filter((x) => x.week <= c.week).map((x) => [x.nfl, x])).values()]);
+        placed = last.length ? last.flatMap((x) => at(team(x.team))) : at(said);
+      }
+      const own = [...placed, ...at(said), ...rows.filter((x) => x.week === c.week).map((x) => by.get(x.id)), by.get(o.mapped?.[p.id]?.game)].filter(Boolean);
+      const off = own.find((g) => OFF.includes(g.status));
+      if (off) return { why: off.status === "cancelled" ? `${p.name}'s game was cancelled, so this challenge can't go ahead.` : `${name(off)} isn't on the NFL schedule anymore. It may have been moved or cancelled, so this challenge can't go ahead.` };
+      const susp = own.find((g) => g.status === "suspended");
+      if (susp) return { why: `${name(susp)} started and was suspended, so it's too late for this challenge.` };
+      if (own.some((g) => begun(g, now))) return { why: `${p.name}'s game has already started, so it's too late for this challenge.` };
+      if (!placed.length) {
+        if (slate.some((g) => begun(g, now))) return { why: `Week ${c.week} has started and ${p.name} couldn't be matched to a game. Check his name and team, then try again.` };
+        weekly = Math.min(weekly ?? Infinity, ...slate.filter((g) => !OFF.includes(g.status)).map(time2).filter((t) => t !== null));
+      }
+      for (const g of own) used.set(g.id, g);
+    }
+    for (const id3 of o.kept ?? []) {
+      const g = by.get(id3);
+      if (!g || used.has(id3)) continue;
+      if (OFF.includes(g.status)) return { why: `${name(g)} was ${g.status === "cancelled" ? "cancelled" : "taken off the NFL schedule"}, so this challenge can't go ahead.` };
+      if (begun(g, now)) return { why: `${name(g)} has already started, so it's too late for this challenge.` };
+      used.set(id3, g);
+    }
+    const closes = Math.min(weekly ?? Infinity, ...[...used.values()].map(time2).filter((t) => t !== null));
+    const waits = [...used.values()].filter((g) => g.status === "postponed");
+    const note = waits.length ? `${waits.map(name).join(" and ")} ${waits.length > 1 ? "were" : "was"} postponed.${Number.isFinite(closes) ? "" : " There's no new kickoff time yet, so this offer is still open."}` : "";
+    return { closes: Number.isFinite(closes) ? closes : null, note, ids: [...used.keys()] };
+  });
+}
+var gate = async (db, c, mapped, now) => (await gates(db, [{ c, mapped }], now))[0];
+async function gateOffer(db, c, bet, now) {
+  const kept = (await all(db.prepare("SELECT game FROM auto_games WHERE bet = ?1").bind(bet))).map((g) => g.game);
+  return (await gates(db, [{ c, kept }], now))[0];
+}
+async function gateRows(db, rows, now) {
+  const sent = rows.filter((b) => b.state === "sent").flatMap((b) => {
+    const c = parse(b.terms);
+    return Array.isArray(c?.sideA) && Array.isArray(c?.sideB) ? [{ id: b.id, c, kept: b.kept ? b.kept.split(",") : [] }] : [];
+  });
+  const got = await gates(db, sent, now);
+  return new Map(sent.map((o, i) => [o.id, got[i]]));
+}
+var KEPT = "(SELECT group_concat(game) FROM auto_games WHERE bet = b.id)";
+function gateView(g, track2, now) {
+  if (!g) return track2 ? { track: track2 } : {};
+  if (g.why) return { ...track2 ? { track: track2 } : {}, closes: Math.min(now, track2?.lock || now), gate: { open: false, why: g.why, note: "" } };
+  return { ...track2 && g.closes ? { track: track2 } : {}, ...g.closes ? { closes: g.closes } : {}, gate: { open: true, why: "", note: g.note } };
 }
 
 // hosting/grade.js
@@ -672,11 +794,11 @@ function offerOf(c, raw) {
   const source = str2(raw?.source, 120);
   const given = raw?.lines;
   if (raw?.kind !== "result" || !c || source === null || typeof given !== "object" || given === null || Array.isArray(given)) return null;
-  const all = [...c.sideA, ...c.sideB];
-  if (Object.keys(given).length !== all.length) return null;
+  const all2 = [...c.sideA, ...c.sideB];
+  if (Object.keys(given).length !== all2.length) return null;
   const fantasy2 = getStat(c.statId).aggregate === "fantasy";
   const lines = {};
-  for (const p of all) {
+  for (const p of all2) {
     if (!Object.hasOwn(given, p.id)) return null;
     let l;
     try {
@@ -711,6 +833,12 @@ async function planAuto(db, env, c, raw, now) {
   const ids = [...new Set(Object.values(players).map((p) => p.game))];
   const games = await gamesOf(db, ids);
   if (ids.some((i) => !games[i] || games[i].season !== c.season || games[i].week !== c.week)) return { why: "The schedule for these games isn't loaded yet." };
+  const odd = [...c.sideA, ...c.sideB].find((p) => {
+    const g = games[players[p.id].game];
+    const w = g.who?.[players[p.id].nfl];
+    return g.who && (!w || w[0] !== nameKey(p.name) || w[1] !== p.position);
+  });
+  if (odd) return { why: `${odd.name} couldn't be matched to one NFL player in that game.` };
   const lock = lockTime(auto, games);
   if (!(lock > now) || ids.some((i) => games[i].status !== "scheduled")) return { why: "One of these games was moved, so its time isn't settled yet." };
   return { auto, lock, ids, track: track(c, auto, games, now) };
@@ -724,11 +852,12 @@ async function sign2(secret, body) {
   const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   return hex(await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(body)));
 }
-var STATUS = ["scheduled", "live", "final", "postponed", "suspended", "cancelled"];
+var STATUS = ["scheduled", "live", "final", "postponed", "suspended", "cancelled", "unlisted"];
 function gameFile(g) {
   const bad = () => no(400, "A game file wasn't readable.");
   if (!/^20\d\d_\d\d_[A-Z]{2,3}_[A-Z]{2,3}$/.test(g?.id ?? "") || !STATUS.includes(g.status) || !Number.isInteger(g.season) || !Number.isInteger(g.week) || g.type !== "REG" && g.type !== "POST" || Number.isNaN(Date.parse(g.kickoff)) || Number.isNaN(Date.parse(g.asOf)) || typeof g.players !== "object" || typeof g.complete !== "boolean") bad();
   for (const [id3, p] of Object.entries(g.players)) if (!/^\d\d-\d{7}$/.test(id3) || typeof p?.n !== "string" || typeof p.s !== "object" || Object.values(p.s).some((v) => !Number.isFinite(v))) bad();
+  if (g.who !== void 0 && (typeof g.who !== "object" || g.who === null || Object.entries(g.who).some(([id3, w]) => !/^\d\d-\d{7}$/.test(id3) || !Array.isArray(w) || w.length !== 3 || w.some((x) => typeof x !== "string" || x.length > 60)))) bad();
   return g;
 }
 async function ingest(db, body, now) {
@@ -741,7 +870,7 @@ async function ingest(db, body, now) {
     const at = Math.min(Date.parse(asOf), now);
     const text2 = packed(rest2, 6e4, "The game");
     const hash = (await sha(text2)).slice(0, 24);
-    const old = await db.prepare("SELECT as_of, hash, status, body FROM games WHERE id = ?1").bind(g.id).first();
+    const old = await db.prepare("SELECT as_of, hash, status, kickoff, orig, body FROM games WHERE id = ?1").bind(g.id).first();
     if (old && at <= old.as_of) {
       refused.push(g.id);
       continue;
@@ -758,8 +887,12 @@ async function ingest(db, body, now) {
       refused.push(g.id);
       continue;
     }
+    const kickoff = Date.parse(g.kickoff);
+    const orig = g.status !== "postponed" ? null : old?.status === "postponed" ? old.orig : old?.kickoff ?? kickoff;
+    const matters = !old || old.status !== g.status || old.kickoff !== kickoff || !same(parse(old.body)?.who, g.who);
     await db.batch([
-      db.prepare("INSERT INTO games (id, season, week, kickoff, status, as_of, hash, rev, source, body) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 1, ?8, ?9) ON CONFLICT (id) DO UPDATE SET kickoff = ?4, status = ?5, as_of = ?6, hash = ?7, rev = rev + 1, source = ?8, body = ?9 WHERE as_of < ?6").bind(g.id, g.season, g.week, Date.parse(g.kickoff), g.status, at, hash, source, text2),
+      db.prepare("INSERT INTO games (id, season, week, kickoff, status, as_of, hash, rev, source, body, orig, began) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 1, ?8, ?9, ?10, ?11) ON CONFLICT (id) DO UPDATE SET kickoff = ?4, status = ?5, as_of = ?6, hash = ?7, rev = rev + 1, source = ?8, body = ?9, orig = ?10, began = MAX(began, ?11) WHERE as_of < ?6").bind(g.id, g.season, g.week, kickoff, g.status, at, hash, source, text2, orig, BEGUN.includes(g.status) ? 1 : 0),
+      ...matters ? [db.prepare("UPDATE bets SET updated = ?1 WHERE state = 'sent' AND ((json_extract(terms, '$.season') = ?2 AND json_extract(terms, '$.week') <= ?3) OR id IN (SELECT bet FROM auto_games WHERE game = ?4))").bind(Math.max(now, Date.now()), g.season, g.week, g.id)] : [],
       db.prepare("UPDATE autos SET due = 1, seq = seq + 1 WHERE bet IN (SELECT bet FROM auto_games WHERE game = ?1)").bind(g.id)
     ]);
     changed++;
@@ -881,57 +1014,6 @@ function byHand(bet, now, result2) {
   if (!t?.ok) no(409, "That result isn't complete, so it can't be recorded.");
   return { bet: bet.id, kind: "agreed-result", outcome: t.outcome, a: decStr(t.A), b: decStr(t.B), lines: result2.lines ?? {}, source: String(result2.source ?? "").slice(0, 120), reason: String(result2.reason ?? "").slice(0, 200), at: now };
 }
-
-// src/domain/nfl.ts
-var fixTeam = (t) => t === "LA" ? "LAR" : t;
-
-// src/domain/rivalry.ts
-var seasonOf = (now) => {
-  const d = new Date(now);
-  return d.getUTCMonth() >= 7 ? d.getUTCFullYear() : d.getUTCFullYear() - 1;
-};
-
-// hosting/kickoff.js
-var ALIAS = { JAC: "JAX", WSH: "WAS", GNB: "GB", KAN: "KC", SFO: "SF", NWE: "NE", NOR: "NO", TAM: "TB", LVR: "LV" };
-var team = (t) => {
-  const u = String(t ?? "").trim().toUpperCase();
-  return ALIAS[u] ?? fixTeam(u);
-};
-var BEGUN = ["live", "final", "suspended"];
-async function gate(db, c, mapped, now) {
-  const players = [...c.sideA, ...c.sideB].filter((p) => !(c.demo && p.id.startsWith("demo-")));
-  if (!players.length) return { lock: null, ids: [] };
-  const over = `Week ${c.week} of ${c.season} is already over, so it's too late for this challenge.`;
-  const games = (await db.prepare("SELECT id, kickoff, status, json_extract(body, '$.home') AS home, json_extract(body, '$.away') AS away, json_extract(body, '$.complete') AS done FROM games WHERE season = ?1 AND week = ?2").bind(c.season, c.week).all()).results;
-  if (!games.length) {
-    if (seasonOf(now) > c.season) return { why: over };
-    const later = await db.prepare("SELECT 1 AS x FROM games WHERE (season > ?1 OR (season = ?1 AND week > ?2)) AND (status IN ('live', 'final') OR (status = 'scheduled' AND kickoff <= ?3)) LIMIT 1").bind(c.season, c.week, now).first();
-    return later ? { why: over } : { lock: null, ids: [] };
-  }
-  const by = new Map(games.map((g) => [g.id, g]));
-  const played = games.some((g) => g.done) ? (await db.prepare("SELECT g.id, lower(json_extract(p.value, '$.n')) AS name, json_extract(p.value, '$.p') AS position FROM games g, json_each(g.body, '$.players') p WHERE g.season = ?1 AND g.week = ?2 AND lower(json_extract(p.value, '$.n')) IN (SELECT lower(value) FROM json_each(?3))").bind(c.season, c.week, JSON.stringify(players.map((p) => p.name))).all()).results : [];
-  const begun = (g) => BEGUN.includes(g.status) || g.status === "scheduled" && g.kickoff <= now;
-  const first = games.filter((g) => g.status !== "postponed" && g.status !== "cancelled").sort((a, b) => a.kickoff - b.kickoff)[0];
-  const used = /* @__PURE__ */ new Map();
-  for (const p of players) {
-    const t = team(p.team);
-    const own = [by.get(mapped?.[p.id]?.game), ...games.filter((g) => t && (g.home === t || g.away === t)), ...played.filter((x) => x.name === p.name.toLowerCase() && x.position === p.position).map((x) => by.get(x.id))].filter(Boolean);
-    if (own.some((g) => g.status === "cancelled")) return { why: `${p.name}'s game was cancelled, so this challenge can't go ahead.` };
-    if (own.some(begun)) return { why: `${p.name}'s game has already started, so it's too late for this challenge.` };
-    if (!own.length && first) {
-      if (begun(first)) return { why: `Week ${c.week} has started and ${p.name} couldn't be matched to a game. Check his team, then try again.` };
-      own.push(first);
-    }
-    for (const g of own) used.set(g.id, g);
-  }
-  const locks = [...used.values()].filter((g) => g.status === "scheduled").map((g) => g.kickoff);
-  return { lock: locks.length ? Math.min(...locks) : null, ids: [...used.keys()] };
-}
-async function gateOffer(db, c, bet, now) {
-  const auto = parse((await db.prepare("SELECT players FROM autos WHERE bet = ?1").bind(bet).first())?.players);
-  return gate(db, c, auto?.players, now);
-}
-var LOCK = "(SELECT MIN(g.kickoff) FROM auto_games ag JOIN games g ON g.id = ag.game WHERE ag.bet = b.id AND g.status = 'scheduled')";
 
 // hosting/counter.js
 var MAX_VERSIONS = 10;
@@ -1086,13 +1168,13 @@ var openLeagueCalls = { async league_peek(db, body) {
 } };
 var leagueCalls = {
   async league_new(db, me, body) {
-    const name = text(body.name, 40, "A league name").trim() || no(400, "Give the league a name.");
+    const name2 = text(body.name, 40, "A league name").trim() || no(400, "Give the league a name.");
     await count(db, `league|${me.id}`, 5, "That's enough new leagues for today.");
     if ((await db.prepare("SELECT COUNT(*) AS n FROM members WHERE user = ?1 AND state = 'in'").bind(me.id).first()).n >= 10) no(409, "You can be in up to 10 leagues.");
     const id3 = random(16);
     const now = Date.now();
     await db.batch([
-      db.prepare("INSERT INTO leagues (id, name, season, boss, invite, invite_until, rules, created) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)").bind(id3, name, year(body.season), me.id, random(12), now + 7 * DAY, RULES_VERSION, now),
+      db.prepare("INSERT INTO leagues (id, name, season, boss, invite, invite_until, rules, created) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)").bind(id3, name2, year(body.season), me.id, random(12), now + 7 * DAY, RULES_VERSION, now),
       db.prepare("INSERT INTO members (league, user, name, state, joined) VALUES (?1, ?2, ?3, 'in', ?4)").bind(id3, me.id, me.name, now),
       tally(db, "league-new")
     ]);
@@ -1288,7 +1370,9 @@ async function pull(db, env, now = Date.now()) {
   const open2 = new Set(want.map(([id3]) => id3));
   const fails = Object.fromEntries(Object.entries(s.fails).filter(([id3]) => open2.has(id3)));
   const held3 = Object.fromEntries(list.filter(([id3, h]) => s.held[id3] === h));
-  const next = want.filter(([id3]) => !fails[id3] || fails[id3].until <= now).sort(([a], [b]) => (fails[a]?.until ?? 0) - (fails[b]?.until ?? 0)).slice(0, PER_RUN);
+  const weeks = [...new Set(list.map(([id3]) => id3.slice(0, 7)))];
+  const gone = (await db.prepare("SELECT id, body FROM games WHERE substr(id, 1, 7) IN (SELECT value FROM json_each(?1)) AND id NOT IN (SELECT value FROM json_each(?2)) AND status NOT IN ('final', 'unlisted') AND as_of < ?3 ORDER BY kickoff LIMIT ?4").bind(JSON.stringify(weeks), JSON.stringify(list.map(([id3]) => id3)), Math.min(at, now), PER_RUN).all()).results;
+  const next = want.filter(([id3]) => !fails[id3] || fails[id3].until <= now).sort(([a], [b]) => (fails[a]?.until ?? 0) - (fails[b]?.until ?? 0)).slice(0, PER_RUN - gone.length);
   const games = [];
   await Promise.all(next.map(async ([id3, h]) => {
     try {
@@ -1305,8 +1389,9 @@ async function pull(db, env, now = Date.now()) {
   }));
   const order = next.map(([id3]) => id3);
   games.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
-  if (games.length) {
-    const r = await ingest(db, { source: String(index.source ?? "nflverse"), games }, now);
+  const lost = gone.map((g) => ({ ...parse(g.body), status: "unlisted", complete: false, players: {}, asOf: index.at }));
+  if (games.length || lost.length) {
+    const r = await ingest(db, { source: String(index.source ?? "nflverse"), games: [...lost, ...games] }, now);
     for (const g of games) {
       delete fails[g.id];
       if (r.refused.includes(g.id)) held3[g.id] = list.find(([id3]) => id3 === g.id)[1];
@@ -1314,16 +1399,19 @@ async function pull(db, env, now = Date.now()) {
   }
   const left = want.length - games.length;
   await save(db, { at, ok: games.length ? now : s.ok, seen: now, bad: null, fails, held: held3, left, since: left ? s.since ?? now : null });
-  return games.length;
+  return games.length + lost.length;
 }
 var HOUR = 60 * MIN;
 async function health(db, env, now = Date.now()) {
   if (!env.flags.has("scoring")) return { ok: true, scoring: false, problems: [] };
   const s = await pullState(db);
-  const [due, behind] = await Promise.all([
+  const [due, behind, quiet, bare] = await Promise.all([
     db.prepare("SELECT COUNT(*) AS n FROM autos WHERE due = 1").first(),
     // Kicked off over 36 hours ago, still no full stats, and someone is waiting on it.
-    db.prepare("SELECT id, kickoff, as_of FROM games WHERE status IN ('scheduled', 'live', 'final') AND kickoff < ?1 AND COALESCE(json_extract(body, '$.complete'), 0) = 0 AND id IN (SELECT ag.game FROM auto_games ag JOIN bets b ON b.id = ag.bet WHERE b.state = 'accepted') ORDER BY kickoff LIMIT 20").bind(now - 36 * HOUR).all()
+    db.prepare("SELECT id, kickoff, as_of FROM games WHERE status IN ('scheduled', 'live', 'final') AND kickoff < ?1 AND COALESCE(json_extract(body, '$.complete'), 0) = 0 AND id IN (SELECT ag.game FROM auto_games ag JOIN bets b ON b.id = ag.bet WHERE b.state = 'accepted') ORDER BY kickoff LIMIT 20").bind(now - 36 * HOUR).all(),
+    // nflverse never says why a game has no score. Only a person can.
+    db.prepare("SELECT id, status, kickoff FROM games WHERE status = 'unlisted' OR (status IN ('scheduled', 'live') AND kickoff < ?1) ORDER BY kickoff LIMIT 20").bind(now - 24 * HOUR).all(),
+    db.prepare("SELECT COUNT(*) AS n FROM games WHERE status = 'scheduled' AND kickoff BETWEEN ?1 AND ?2 AND json_type(body, '$.who') IS NULL").bind(now, now + 168 * HOUR).first()
   ]);
   const problems = [];
   const failing = Object.entries(s.fails).map(([game, f]) => ({ game, tries: f.n, since: f.since, next: f.until, why: f.why }));
@@ -1336,7 +1424,11 @@ async function health(db, env, now = Date.now()) {
   }
   if (due.n > 40) problems.push(`${due.n} challenges are waiting to be worked out.`);
   if (behind.results.length) problems.push(`No full stats more than 36 hours after kickoff: ${behind.results.map((g) => g.id).join(", ")}.`);
-  return { ok: !problems.length, scoring: true, problems, list: s.at || null, listSeen: s.seen, lastStored: s.ok, toLoad: s.left, failing, held: Object.keys(s.held), grading: due.n, behind: behind.results.map((g) => ({ game: g.id, checked: g.as_of })) };
+  const late = quiet.results.filter((g) => g.status !== "unlisted").map((g) => g.id);
+  const off = quiet.results.filter((g) => g.status === "unlisted").map((g) => g.id);
+  if (late.length) problems.push(`No score a day after kickoff: ${late.join(", ")}. If it was postponed, suspended or cancelled, mark it in game-status.json.`);
+  if (off.length) problems.push(`Gone from the schedule: ${off.join(", ")}. Find out what happened and mark it in game-status.json.`);
+  return { ok: !problems.length, scoring: true, problems, list: s.at || null, listSeen: s.seen, lastStored: s.ok, toLoad: s.left, failing, held: Object.keys(s.held), grading: due.n, noRosters: bare.n, behind: behind.results.map((g) => ({ game: g.id, checked: g.as_of })) };
 }
 
 // hosting/push.js
@@ -1671,20 +1763,21 @@ async function connect(db, me, other, state) {
 }
 var byInvite = async (db, code) => await db.prepare("SELECT id, name FROM users WHERE invite = ?1").bind(plain(code)).first() ?? no(404, "That invite link has been replaced or mistyped. Ask for a new one.");
 var FEATURES = ["sharing", "scoring", "push", "sleeper", "leagues", "counter", "funnel"];
-var OFF = { flags: /* @__PURE__ */ new Set(), fetch: (...a) => fetch(...a) };
+var OFF2 = { flags: /* @__PURE__ */ new Set(), fetch: (...a) => fetch(...a) };
 var NEEDS = { share_set: "sharing", share_stop: "sharing", team_publish: "sharing", team_mine: "sharing", team_ask: "sharing", team_ignore: "sharing", push_on: "push", push_off: "push", counter: "counter", passed: "funnel" };
-var needs = (name) => NEEDS[name] ?? (name.startsWith("league_") ? "leagues" : name === "sleeper" ? "sleeper" : null);
+var needs = (name2) => NEEDS[name2] ?? (name2.startsWith("league_") ? "leagues" : name2 === "sleeper" ? "sleeper" : null);
 var PAGE = 200;
 var LEGACY = 2e3;
-var ROWS = `SELECT b.*, s.name AS senderName, r.name AS receiverName, x.state AS autoState, x.track, x.lock, x.final_at AS finalAt, ${LOCK} AS closes, (SELECT g.name FROM pairings p JOIN leagues g ON g.id = p.league WHERE p.bet = b.id) AS league, ${TURN} AS turn, (SELECT c.was FROM versions c WHERE c.bet = b.id ORDER BY c.n DESC LIMIT 1) AS was, (SELECT COUNT(*) FROM versions c WHERE c.bet = b.id) AS versions`;
-async function history(db, me, from, after, limit) {
+var ROWS = `SELECT b.*, s.name AS senderName, r.name AS receiverName, x.state AS autoState, x.track, x.lock, x.final_at AS finalAt, ${KEPT} AS kept, (SELECT g.name FROM pairings p JOIN leagues g ON g.id = p.league WHERE p.bet = b.id) AS league, ${TURN} AS turn, (SELECT c.was FROM versions c WHERE c.bet = b.id ORDER BY c.n DESC LIMIT 1) AS was, (SELECT COUNT(*) FROM versions c WHERE c.bet = b.id) AS versions`;
+async function history(db, me, from, after, limit, now) {
   const r = (await db.prepare(`${ROWS} FROM (SELECT id FROM bets WHERE (sender = ?1 OR receiver = ?1) AND updated >= ?2 AND (updated, id) > (?3, ?4) ORDER BY updated, id LIMIT ?5) k JOIN bets b ON b.id = k.id JOIN users s ON s.id = b.sender JOIN users r ON r.id = b.receiver LEFT JOIN autos x ON x.bet = b.id ORDER BY b.updated, b.id`).bind(me.id, from, after?.at ?? -1, after?.id ?? "", limit + 1).all()).results;
   const rows = r.slice(0, limit);
   const end = rows.at(-1);
-  return { bets: rows.map(shown), next: r.length > limit ? { at: end.updated, id: end.id } : null };
+  const gate2 = await gateRows(db, rows, now);
+  return { bets: rows.map((b) => shown(b, gate2.get(b.id), now)), next: r.length > limit ? { at: end.updated, id: end.id } : null };
 }
 var cursor = (v) => v === void 0 || v === null ? null : Number.isFinite(v.at) && typeof v.id === "string" && v.id.length <= 60 ? { at: v.at, id: v.id } : no(400, "That place in the list wasn't readable.");
-var shown = (b) => ({ id: b.id, sender: b.sender, receiver: b.receiver, senderName: b.senderName, receiverName: b.receiverName, side: b.side, state: b.state, rev: b.rev, created: b.created, updated: b.updated, terms: JSON.parse(b.terms), proposal: b.proposal && JSON.parse(b.proposal), result: b.result && JSON.parse(b.result), log: JSON.parse(b.log), ...b.track ? { track: tracked(b) } : {}, ...b.state === "sent" && b.closes ? { closes: b.closes } : {}, ...b.league ? { league: b.league } : {}, ...b.versions ? { turn: b.turn, counter: { ...parse(b.was), n: b.versions } } : {} });
+var shown = (b, g, now) => ({ id: b.id, sender: b.sender, receiver: b.receiver, senderName: b.senderName, receiverName: b.receiverName, side: b.side, state: b.state, rev: b.rev, created: b.created, updated: b.updated, terms: JSON.parse(b.terms), proposal: b.proposal && JSON.parse(b.proposal), result: b.result && JSON.parse(b.result), log: JSON.parse(b.log), ...gateView(g, b.track ? tracked(b) : null, now), ...b.league ? { league: b.league } : {}, ...b.versions ? { turn: b.turn, counter: { ...parse(b.was), n: b.versions } } : {} });
 var tracked = (b) => {
   const t = parse(b.track);
   return t && { ...t, state: b.autoState, lock: b.lock, finalAt: b.finalAt };
@@ -1694,8 +1787,8 @@ async function everything(db, me, body, env) {
   const from = Number.isFinite(since) ? since : 0;
   const now = Date.now();
   const after = cursor(body.after);
-  if (after) return { now, ...await history(db, me, from, after, PAGE) };
-  const page = await history(db, me, from, null, body.paged === true ? PAGE : LEGACY);
+  if (after) return { now, ...await history(db, me, from, after, PAGE, now) };
+  const page = await history(db, me, from, null, body.paged === true ? PAGE : LEGACY, now);
   const people2 = await db.prepare("SELECT u.id, u.name, l.state, l.asker FROM links l JOIN users u ON u.id = CASE WHEN l.a = ?1 THEN l.b ELSE l.a END WHERE l.a = ?1 OR l.b = ?1").bind(me.id).all();
   return {
     me: { id: me.id, name: me.name, invite: me.invite },
@@ -1727,21 +1820,21 @@ function step(bet, me, action, data, auto = false) {
 }
 var open = {
   async signup(db, body, req) {
-    const name = text(body.name, 20, "A username").trim();
-    if (!/^[A-Za-z0-9_]{3,20}$/.test(name)) no(400, "Use 3 to 20 letters, numbers or underscores.");
-    if (/^(admin|administrator|support|buddybets|buddy_bets|moderator|you|friend|demo_friend)$/i.test(name)) no(409, "That username is taken.");
+    const name2 = text(body.name, 20, "A username").trim();
+    if (!/^[A-Za-z0-9_]{3,20}$/.test(name2)) no(400, "Use 3 to 20 letters, numbers or underscores.");
+    if (/^(admin|administrator|support|buddybets|buddy_bets|moderator|you|friend|demo_friend)$/i.test(name2)) no(409, "That username is taken.");
     const from = body.invite ? await byInvite(db, body.invite) : null;
-    if (await db.prepare("SELECT 1 AS x FROM users WHERE key = ?1").bind(name.toLowerCase()).first()) no(409, "That username is taken.");
+    if (await db.prepare("SELECT 1 AS x FROM users WHERE key = ?1").bind(name2.toLowerCase()).first()) no(409, "That username is taken.");
     await count(db, `signup|${await visitor(db, req)}`, LIMITS.signupsPerIp, "Too many usernames were made from here today. Try tomorrow.");
     await count(db, "signups", LIMITS.signupsPerDay, "Sign-ups are full for today. Try tomorrow.");
     if ((await db.prepare("SELECT COUNT(*) AS n FROM users").first()).n >= LIMITS.users) no(503, "Buddy Bets is full right now.");
     await db.prepare("DELETE FROM limits WHERE day < ?1").bind(Math.floor(Date.now() / DAY) - 1).run();
     const id3 = random(16);
     const recovery = random(20);
-    const made = await db.prepare("INSERT OR IGNORE INTO users (id, name, key, recovery, invite, created) VALUES (?1, ?2, ?3, ?4, ?5, ?6)").bind(id3, name, name.toLowerCase(), await sha(recovery), random(12), Date.now()).run();
+    const made = await db.prepare("INSERT OR IGNORE INTO users (id, name, key, recovery, invite, created) VALUES (?1, ?2, ?3, ?4, ?5, ?6)").bind(id3, name2, name2.toLowerCase(), await sha(recovery), random(12), Date.now()).run();
     if (!made.meta.changes) no(409, "That username is taken.");
     if (from) await connect(db, id3, from.id, "linked");
-    return { id: id3, name, token: await session(db, id3), recovery: recovery.match(/.{5}/g).join("-") };
+    return { id: id3, name: name2, token: await session(db, id3), recovery: recovery.match(/.{5}/g).join("-") };
   },
   async recover(db, body, req) {
     await count(db, `try|${await visitor(db, req)}`, LIMITS.triesPerIp, "Too many tries today. Try again tomorrow.");
@@ -1829,7 +1922,7 @@ var signedIn = {
         ...match ? [db.prepare(`UPDATE pairings SET bet = ?1 WHERE id = ?2 AND ${made}`).bind(id3, match.id)] : [],
         ...mid ? [db.prepare(`INSERT INTO mids (user, mid, bet, at) SELECT ?2, ?3, ?1, ?4 WHERE ${made}`).bind(id3, me.id, mid, t)] : [],
         ...plan.auto ? autoRows(db, id3, plan, t, made) : [],
-        // Kept for offers settled by hand too, so both people see when this one closes.
+        // Kept for offers settled by hand too, and checked again on every counter and accept.
         ...g.ids.length ? [db.prepare(`INSERT OR IGNORE INTO auto_games (game, bet) SELECT value, ?1 FROM json_each(?2) WHERE ${made}`).bind(id3, JSON.stringify(g.ids))] : [],
         ...env.flags.size ? [event(db, id3, 1, log, to, "sent", `${me.name} sent you a challenge.`)] : []
       ]);
@@ -1941,26 +2034,26 @@ async function forecasts(db, body) {
     return s && r.outcome ? [{ season: t.season, week: t.week, stat: t.statId, sizes: [t.sideA.length, t.sideB.length], line: t.line, pA: s.pA, pB: s.pB, pPush: s.pPush, model: s.model, provenance: s.provenance, at: s.takenAt, outcome: r.outcome }] : [];
   }) };
 }
-async function operator(db, env, name, raw, req) {
+async function operator(db, env, name2, raw, req) {
   const given = req.headers.get("x-bb-signature") ?? "";
-  if (!env.ingestSecret || given.length !== 64 || await sha(given) !== await sha(await sign2(env.ingestSecret, `${name}
+  if (!env.ingestSecret || given.length !== 64 || await sha(given) !== await sha(await sign2(env.ingestSecret, `${name2}
 ${raw}`))) no(404, "Not found.");
   const body = parse(raw) ?? no(400, "That request wasn't readable.");
   if (!Number.isFinite(body.sent) || Math.abs(Date.now() - body.sent) > 6e5) no(403, "That request is too old.");
-  if (name === "counts") return { days: (await db.prepare("SELECT k, day, n FROM counters ORDER BY day DESC, k LIMIT 500").all()).results, waiting: (await db.prepare("SELECT state, COUNT(*) AS n FROM autos GROUP BY state").all()).results, fed: parse((await db.prepare("SELECT v FROM meta WHERE k = 'fed'").first())?.v) };
-  if (name === "forecasts") return forecasts(db, body);
+  if (name2 === "counts") return { days: (await db.prepare("SELECT k, day, n FROM counters ORDER BY day DESC, k LIMIT 500").all()).results, waiting: (await db.prepare("SELECT state, COUNT(*) AS n FROM autos GROUP BY state").all()).results, fed: parse((await db.prepare("SELECT v FROM meta WHERE k = 'fed'").first())?.v) };
+  if (name2 === "forecasts") return forecasts(db, body);
   if (!env.flags.has("scoring")) no(409, "Automatic results are switched off.");
-  const r = name === "ingest" ? await ingest(db, body, Date.now()) : {};
+  const r = name2 === "ingest" ? await ingest(db, body, Date.now()) : {};
   return { ...r, ...await tick(db, env) };
 }
-async function api(req, db, name, env = OFF) {
+async function api(req, db, name2, env = OFF2) {
   const reply = (status, body) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": "no-store", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" } });
   try {
     if (req.method !== "POST" || !(req.headers.get("content-type") ?? "").startsWith("application/json")) no(405, "Not allowed.");
     const raw = await req.text();
-    if (["ingest", "grade", "counts", "forecasts"].includes(name)) {
+    if (["ingest", "grade", "counts", "forecasts"].includes(name2)) {
       if (raw.length > 9e5) no(413, "That's too large.");
-      return reply(200, await operator(db, env, name, raw, req));
+      return reply(200, await operator(db, env, name2, raw, req));
     }
     if (raw.length > 32e3) no(413, "That's too large.");
     let body;
@@ -1970,15 +2063,15 @@ async function api(req, db, name, env = OFF) {
       no(400, "That request wasn't readable.");
     }
     if (typeof body !== "object" || body === null) no(400, "That request wasn't readable.");
-    const need = needs(name);
+    const need = needs(name2);
     if (need && !env.flags.has(need)) no(404, "Not found.");
-    if (Object.hasOwn(open, name)) return reply(200, await open[name](db, body, req, env));
-    if (!Object.hasOwn(signedIn, name)) no(404, "Not found.");
+    if (Object.hasOwn(open, name2)) return reply(200, await open[name2](db, body, req, env));
+    if (!Object.hasOwn(signedIn, name2)) no(404, "Not found.");
     const token = /^Bearer ([a-z0-9]{40})$/.exec(req.headers.get("authorization") ?? "")?.[1];
     const hash = token ? await sha(token) : "";
     const me = token && await db.prepare("SELECT u.id, u.name, u.invite, u.created FROM sessions s JOIN users u ON u.id = s.user WHERE s.hash = ?1").bind(hash).first();
     if (!me) no(401, "You're signed out. Use your recovery code to get back in.");
-    return reply(200, await signedIn[name](db, { ...me, session: hash }, body, env));
+    return reply(200, await signedIn[name2](db, { ...me, session: hash }, body, env));
   } catch (e) {
     if (e instanceof Fail) return reply(e.status, { error: e.message });
     const spent = /daily row (read|write) limit/i.test(String(e?.message));
@@ -2022,9 +2115,9 @@ var worker_default = {
     }
     if (url.pathname.startsWith("/api/")) {
       const e = setup(env);
-      const name = url.pathname.slice(5);
-      const r = await api(req, env.DB, name, e);
-      if (e.flags.size && (name === "send" || name === "act")) ctx.waitUntil(tick(env.DB, e, Date.now(), false).catch(() => {
+      const name2 = url.pathname.slice(5);
+      const r = await api(req, env.DB, name2, e);
+      if (e.flags.size && (name2 === "send" || name2 === "act")) ctx.waitUntil(tick(env.DB, e, Date.now(), false).catch(() => {
       }));
       return r;
     }

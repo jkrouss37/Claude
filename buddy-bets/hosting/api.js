@@ -3,7 +3,7 @@
 import { counter, TURN, turnOf } from "./counter.js";
 import { event, inboxCalls, inboxNews } from "./events.js";
 import { autoRows, byHand, ingest, ledgerRow, offerOf, planAuto, sign, termsOf, work } from "./grade.js";
-import { gate, gateOffer, LOCK } from "./kickoff.js";
+import { gate, gateOffer, gateRows, gateView, KEPT } from "./kickoff.js";
 import { forgetMember, leagueCalls, leagueList, openLeagueCalls, pairingFor } from "./leagues.js";
 import { count, DAY, Fail, no, packed, pair, parse, plain, random, sha, tally, text } from "./lib.js";
 import { health, pull } from "./pull.js";
@@ -50,19 +50,20 @@ const needs = (name) => NEEDS[name] ?? (name.startsWith("league_") ? "leagues" :
 export const PAGE = 200;
 /** Apps from before paging ask once and expect everything, so they get far more than anyone has. */
 const LEGACY = 2000;
-const ROWS = `SELECT b.*, s.name AS senderName, r.name AS receiverName, x.state AS autoState, x.track, x.lock, x.final_at AS finalAt, ${LOCK} AS closes, (SELECT g.name FROM pairings p JOIN leagues g ON g.id = p.league WHERE p.bet = b.id) AS league, ${TURN} AS turn, (SELECT c.was FROM versions c WHERE c.bet = b.id ORDER BY c.n DESC LIMIT 1) AS was, (SELECT COUNT(*) FROM versions c WHERE c.bet = b.id) AS versions`;
+const ROWS = `SELECT b.*, s.name AS senderName, r.name AS receiverName, x.state AS autoState, x.track, x.lock, x.final_at AS finalAt, ${KEPT} AS kept, (SELECT g.name FROM pairings p JOIN leagues g ON g.id = p.league WHERE p.bet = b.id) AS league, ${TURN} AS turn, (SELECT c.was FROM versions c WHERE c.bet = b.id ORDER BY c.n DESC LIMIT 1) AS was, (SELECT COUNT(*) FROM versions c WHERE c.bet = b.id) AS versions`;
 /**
  * Oldest change first, ties broken by id. A challenge that changes while someone is paging moves
  * ahead of them and is met again later, so none can be skipped.
  */
-async function history(db, me, from, after, limit) {
+async function history(db, me, from, after, limit, now) {
   const r = (await db.prepare(`${ROWS} FROM (SELECT id FROM bets WHERE (sender = ?1 OR receiver = ?1) AND updated >= ?2 AND (updated, id) > (?3, ?4) ORDER BY updated, id LIMIT ?5) k JOIN bets b ON b.id = k.id JOIN users s ON s.id = b.sender JOIN users r ON r.id = b.receiver LEFT JOIN autos x ON x.bet = b.id ORDER BY b.updated, b.id`).bind(me.id, from, after?.at ?? -1, after?.id ?? "", limit + 1).all()).results;
   const rows = r.slice(0, limit);
   const end = rows.at(-1);
-  return { bets: rows.map(shown), next: r.length > limit ? { at: end.updated, id: end.id } : null };
+  const gate = await gateRows(db, rows, now);
+  return { bets: rows.map((b) => shown(b, gate.get(b.id), now)), next: r.length > limit ? { at: end.updated, id: end.id } : null };
 }
 const cursor = (v) => (v === undefined || v === null ? null : Number.isFinite(v.at) && typeof v.id === "string" && v.id.length <= 60 ? { at: v.at, id: v.id } : no(400, "That place in the list wasn't readable."));
-const shown = (b) => ({ id: b.id, sender: b.sender, receiver: b.receiver, senderName: b.senderName, receiverName: b.receiverName, side: b.side, state: b.state, rev: b.rev, created: b.created, updated: b.updated, terms: JSON.parse(b.terms), proposal: b.proposal && JSON.parse(b.proposal), result: b.result && JSON.parse(b.result), log: JSON.parse(b.log), ...(b.track ? { track: tracked(b) } : {}), ...(b.state === "sent" && b.closes ? { closes: b.closes } : {}), ...(b.league ? { league: b.league } : {}), ...(b.versions ? { turn: b.turn, counter: { ...parse(b.was), n: b.versions } } : {}) });
+const shown = (b, g, now) => ({ id: b.id, sender: b.sender, receiver: b.receiver, senderName: b.senderName, receiverName: b.receiverName, side: b.side, state: b.state, rev: b.rev, created: b.created, updated: b.updated, terms: JSON.parse(b.terms), proposal: b.proposal && JSON.parse(b.proposal), result: b.result && JSON.parse(b.result), log: JSON.parse(b.log), ...gateView(g, b.track ? tracked(b) : null, now), ...(b.league ? { league: b.league } : {}), ...(b.versions ? { turn: b.turn, counter: { ...parse(b.was), n: b.versions } } : {}) });
 const tracked = (b) => { const t = parse(b.track); return t && { ...t, state: b.autoState, lock: b.lock, finalAt: b.finalAt }; };
 
 async function everything(db, me, body, env) {
@@ -71,8 +72,8 @@ async function everything(db, me, body, env) {
   const now = Date.now();
   const after = cursor(body.after);
   // Later pages are challenges only. Everything else came with the first.
-  if (after) return { now, ...(await history(db, me, from, after, PAGE)) };
-  const page = await history(db, me, from, null, body.paged === true ? PAGE : LEGACY);
+  if (after) return { now, ...(await history(db, me, from, after, PAGE, now)) };
+  const page = await history(db, me, from, null, body.paged === true ? PAGE : LEGACY, now);
   const people = await db.prepare("SELECT u.id, u.name, l.state, l.asker FROM links l JOIN users u ON u.id = CASE WHEN l.a = ?1 THEN l.b ELSE l.a END WHERE l.a = ?1 OR l.b = ?1").bind(me.id).all();
   return {
     me: { id: me.id, name: me.name, invite: me.invite }, now,
@@ -197,7 +198,7 @@ const signedIn = {
         ...(match ? [db.prepare(`UPDATE pairings SET bet = ?1 WHERE id = ?2 AND ${made}`).bind(id, match.id)] : []),
         ...(mid ? [db.prepare(`INSERT INTO mids (user, mid, bet, at) SELECT ?2, ?3, ?1, ?4 WHERE ${made}`).bind(id, me.id, mid, t)] : []),
         ...(plan.auto ? autoRows(db, id, plan, t, made) : []),
-        // Kept for offers settled by hand too, so both people see when this one closes.
+        // Kept for offers settled by hand too, and checked again on every counter and accept.
         ...(g.ids.length ? [db.prepare(`INSERT OR IGNORE INTO auto_games (game, bet) SELECT value, ?1 FROM json_each(?2) WHERE ${made}`).bind(id, JSON.stringify(g.ids))] : []),
         ...(env.flags.size ? [event(db, id, 1, log, to, "sent", `${me.name} sent you a challenge.`)] : []),
       ]);

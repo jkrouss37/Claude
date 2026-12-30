@@ -19,8 +19,8 @@ export function rivalry(cs: Challenge[], me: string, buddy: string, season: numb
 /** The NFL season a date belongs to. A new one opens in August. */
 export const seasonOf = (now: number): number => { const d = new Date(now); return d.getUTCMonth() >= 7 ? d.getUTCFullYear() : d.getUTCFullYear() - 1; };
 /** The week people are in by the calendar, for a first guess before the schedule loads. Weeks turn over on Tuesday. */
-export function weekOf(now: number): number {
+export function weekOf(now: number, last = 18): number {
   const y = seasonOf(now);
   const labor = 1 + ((8 - new Date(Date.UTC(y, 8, 1)).getUTCDay()) % 7);
-  return Math.max(1, Math.min(18, Math.floor((now - Date.UTC(y, 8, labor + 1, 9)) / (7 * 864e5)) + 1));
+  return Math.max(1, Math.min(last, Math.floor((now - Date.UTC(y, 8, labor + 1, 9)) / (7 * 864e5)) + 1));
 }

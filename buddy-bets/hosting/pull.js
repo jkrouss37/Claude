@@ -54,7 +54,11 @@ export async function pull(db, env, now = Date.now()) {
   const fails = Object.fromEntries(Object.entries(s.fails).filter(([id]) => open.has(id)));
   const held = Object.fromEntries(list.filter(([id, h]) => s.held[id] === h));
   // Untried games first, then whichever failure has waited longest.
-  const next = want.filter(([id]) => !fails[id] || fails[id].until <= now).sort(([a], [b]) => (fails[a]?.until ?? 0) - (fails[b]?.until ?? 0)).slice(0, PER_RUN);
+  // nflverse drops a cancelled game instead of saying so, and a game moved to another week gets a new id. One that's
+  // missing while the rest of its week is listed can't be trusted until it's back.
+  const weeks = [...new Set(list.map(([id]) => id.slice(0, 7)))];
+  const gone = (await db.prepare("SELECT id, body FROM games WHERE substr(id, 1, 7) IN (SELECT value FROM json_each(?1)) AND id NOT IN (SELECT value FROM json_each(?2)) AND status NOT IN ('final', 'unlisted') AND as_of < ?3 ORDER BY kickoff LIMIT ?4").bind(JSON.stringify(weeks), JSON.stringify(list.map(([id]) => id)), Math.min(at, now), PER_RUN).all()).results;
+  const next = want.filter(([id]) => !fails[id] || fails[id].until <= now).sort(([a], [b]) => (fails[a]?.until ?? 0) - (fails[b]?.until ?? 0)).slice(0, PER_RUN - gone.length);
   const games = [];
   await Promise.all(next.map(async ([id, h]) => {
     try {
@@ -72,13 +76,14 @@ export async function pull(db, env, now = Date.now()) {
   }));
   const order = next.map(([id]) => id);
   games.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
-  if (games.length) {
-    const r = await ingest(db, { source: String(index.source ?? "nflverse"), games }, now);
+  const lost = gone.map((g) => ({ ...parse(g.body), status: "unlisted", complete: false, players: {}, asOf: index.at }));
+  if (games.length || lost.length) {
+    const r = await ingest(db, { source: String(index.source ?? "nflverse"), games: [...lost, ...games] }, now);
     for (const g of games) { delete fails[g.id]; if (r.refused.includes(g.id)) held[g.id] = list.find(([id]) => id === g.id)[1]; }
   }
   const left = want.length - games.length;
   await save(db, { at, ok: games.length ? now : s.ok, seen: now, bad: null, fails, held, left, since: left ? s.since ?? now : null });
-  return games.length;
+  return games.length + lost.length;
 }
 
 const HOUR = 60 * MIN;
@@ -86,10 +91,13 @@ const HOUR = 60 * MIN;
 export async function health(db, env, now = Date.now()) {
   if (!env.flags.has("scoring")) return { ok: true, scoring: false, problems: [] };
   const s = await pullState(db);
-  const [due, behind] = await Promise.all([
+  const [due, behind, quiet, bare] = await Promise.all([
     db.prepare("SELECT COUNT(*) AS n FROM autos WHERE due = 1").first(),
     // Kicked off over 36 hours ago, still no full stats, and someone is waiting on it.
     db.prepare("SELECT id, kickoff, as_of FROM games WHERE status IN ('scheduled', 'live', 'final') AND kickoff < ?1 AND COALESCE(json_extract(body, '$.complete'), 0) = 0 AND id IN (SELECT ag.game FROM auto_games ag JOIN bets b ON b.id = ag.bet WHERE b.state = 'accepted') ORDER BY kickoff LIMIT 20").bind(now - 36 * HOUR).all(),
+    // nflverse never says why a game has no score. Only a person can.
+    db.prepare("SELECT id, status, kickoff FROM games WHERE status = 'unlisted' OR (status IN ('scheduled', 'live') AND kickoff < ?1) ORDER BY kickoff LIMIT 20").bind(now - 24 * HOUR).all(),
+    db.prepare("SELECT COUNT(*) AS n FROM games WHERE status = 'scheduled' AND kickoff BETWEEN ?1 AND ?2 AND json_type(body, '$.who') IS NULL").bind(now, now + 168 * HOUR).first(),
   ]);
   const problems = [];
   const failing = Object.entries(s.fails).map(([game, f]) => ({ game, tries: f.n, since: f.since, next: f.until, why: f.why }));
@@ -102,5 +110,9 @@ export async function health(db, env, now = Date.now()) {
   }
   if (due.n > 40) problems.push(`${due.n} challenges are waiting to be worked out.`);
   if (behind.results.length) problems.push(`No full stats more than 36 hours after kickoff: ${behind.results.map((g) => g.id).join(", ")}.`);
-  return { ok: !problems.length, scoring: true, problems, list: s.at || null, listSeen: s.seen, lastStored: s.ok, toLoad: s.left, failing, held: Object.keys(s.held), grading: due.n, behind: behind.results.map((g) => ({ game: g.id, checked: g.as_of })) };
+  const late = quiet.results.filter((g) => g.status !== "unlisted").map((g) => g.id);
+  const off = quiet.results.filter((g) => g.status === "unlisted").map((g) => g.id);
+  if (late.length) problems.push(`No score a day after kickoff: ${late.join(", ")}. If it was postponed, suspended or cancelled, mark it in game-status.json.`);
+  if (off.length) problems.push(`Gone from the schedule: ${off.join(", ")}. Find out what happened and mark it in game-status.json.`);
+  return { ok: !problems.length, scoring: true, problems, list: s.at || null, listSeen: s.seen, lastStored: s.ok, toLoad: s.left, failing, held: Object.keys(s.held), grading: due.n, noRosters: bare.n, behind: behind.results.map((g) => ({ game: g.id, checked: g.as_of })) };
 }

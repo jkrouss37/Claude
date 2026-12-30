@@ -37,4 +37,6 @@ Not tested: a real Sleeper league from inside the app. This workspace can't reac
 
 Because nflverse posts after games, challenges say "awaiting stats" during a game, never "live". The feed format already carries a live status, clock and partial stats, and tests cover it with made-up games. A licensed source would only need an adapter that writes that format.
 
+**What nflverse can't say.** Its schedule has no status. A game without a score could be under way, late, postponed or suspended, and a cancelled one is removed (2022 week 17, Buffalo at Cincinnati, isn't in the file). Buddy Bets doesn't guess: the owner marks these in `hosting/game-status.json`, and `health` lists games that need a look. Rosters come from nflverse too, and are how the server knows which game a player is in.
+
 Results start as provisional. They become final a week after the last kickoff, once the stats have been checked again.

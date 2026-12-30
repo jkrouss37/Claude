@@ -4,7 +4,7 @@
 import { createHash, createHmac } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { gunzipSync } from "node:zlib";
-import { buildFeed } from "../src/domain/feed.ts";
+import { addRosters, applyMarks, buildFeed, readMarks } from "../src/domain/feed.ts";
 import { source } from "./sources.mjs";
 
 const { INGEST_SECRET: secret, SITE_URL: site, NFL_DIR: dir, STATS_OUT: out } = process.env;
@@ -33,6 +33,12 @@ if (!stats && games.split("\n").some((l) => l.startsWith(`${season}_01_`) && Dat
 // Last two weeks for corrections, this one, and the next so offers can lock.
 const all = buildFeed({ games, stats }, season, Array.from({ length: 22 }, (_, i) => i + 1), asOf);
 const past = Math.max(0, ...all.filter((g) => Date.parse(g.kickoff) < now.getTime()).map((g) => g.week));
+const rosters = await csv(`rosters-${season}.csv.gz`);
+if (!rosters) throw new Error("No rosters. Nothing was changed.");
+addRosters(all, rosters, past);
+// Postponed, suspended and cancelled come from the owner's list, because nflverse doesn't say.
+const marks = readMarks(await readFile(process.env.STATUS_FILE ?? new URL("../hosting/game-status.json", import.meta.url), "utf8"));
+for (const w of applyMarks(all, marks, season, asOf)) console.log(`::warning::${w}`);
 const send = all.filter((g) => g.week >= past - 2 && g.week <= past + 2);
 if (out) {
   await mkdir(`${out}/games`, { recursive: true });

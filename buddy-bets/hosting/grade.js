@@ -4,7 +4,9 @@ import { challenge as parseChallenge, finalLine } from "../src/domain/types.ts";
 import { consistent, neededFor, tally as score } from "../src/domain/challenge.ts";
 import { autoReason, finalTime, lockTime, SCORING_VERSION, track } from "../src/domain/grade.ts";
 import { decStr } from "../src/engine/decimal.ts";
+import { nameKey } from "../src/domain/roster.ts";
 import { event } from "./events.js";
+import { BEGUN } from "./kickoff.js";
 import { no, packed, parse, sha, tally } from "./lib.js";
 
 const when = (n) => new Date(n).toISOString();
@@ -61,6 +63,9 @@ export async function planAuto(db, env, c, raw, now) {
   const ids = [...new Set(Object.values(players).map((p) => p.game))];
   const games = await gamesOf(db, ids);
   if (ids.some((i) => !games[i] || games[i].season !== c.season || games[i].week !== c.week)) return { why: "The schedule for these games isn't loaded yet." };
+  // The app picks the player. Where the server has rosters, they have to agree on who that is and which game he's in.
+  const odd = [...c.sideA, ...c.sideB].find((p) => { const g = games[players[p.id].game]; const w = g.who?.[players[p.id].nfl]; return g.who && (!w || w[0] !== nameKey(p.name) || w[1] !== p.position); });
+  if (odd) return { why: `${odd.name} couldn't be matched to one NFL player in that game.` };
   const lock = lockTime(auto, games);
   if (!(lock > now) || ids.some((i) => games[i].status !== "scheduled")) return { why: "One of these games was moved, so its time isn't settled yet." };
   return { auto, lock, ids, track: track(c, auto, games, now) };
@@ -77,11 +82,12 @@ export async function sign(secret, body) {
   const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   return hex(await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(body)));
 }
-const STATUS = ["scheduled", "live", "final", "postponed", "suspended", "cancelled"];
+const STATUS = ["scheduled", "live", "final", "postponed", "suspended", "cancelled", "unlisted"];
 export function gameFile(g) {
   const bad = () => no(400, "A game file wasn't readable.");
   if (!/^20\d\d_\d\d_[A-Z]{2,3}_[A-Z]{2,3}$/.test(g?.id ?? "") || !STATUS.includes(g.status) || !Number.isInteger(g.season) || !Number.isInteger(g.week) || (g.type !== "REG" && g.type !== "POST") || Number.isNaN(Date.parse(g.kickoff)) || Number.isNaN(Date.parse(g.asOf)) || typeof g.players !== "object" || typeof g.complete !== "boolean") bad();
   for (const [id, p] of Object.entries(g.players)) if (!/^\d\d-\d{7}$/.test(id) || typeof p?.n !== "string" || typeof p.s !== "object" || Object.values(p.s).some((v) => !Number.isFinite(v))) bad();
+  if (g.who !== undefined && (typeof g.who !== "object" || g.who === null || Object.entries(g.who).some(([id, w]) => !/^\d\d-\d{7}$/.test(id) || !Array.isArray(w) || w.length !== 3 || w.some((x) => typeof x !== "string" || x.length > 60)))) bad();
   return g;
 }
 /** Older files are refused, repeats only note that we looked, and real changes queue the challenges they touch. */
@@ -94,14 +100,19 @@ export async function ingest(db, body, now) {
     const at = Math.min(Date.parse(asOf), now);
     const text = packed(rest, 60000, "The game");
     const hash = (await sha(text)).slice(0, 24);
-    const old = await db.prepare("SELECT as_of, hash, status, body FROM games WHERE id = ?1").bind(g.id).first();
+    const old = await db.prepare("SELECT as_of, hash, status, kickoff, orig, body FROM games WHERE id = ?1").bind(g.id).first();
     if (old && at <= old.as_of) { refused.push(g.id); continue; }
     if (old?.hash === hash) { await db.batch([db.prepare("UPDATE games SET as_of = ?2 WHERE id = ?1 AND as_of < ?2").bind(g.id, at), db.prepare("UPDATE autos SET due = 1, seq = seq + 1 WHERE state = 'provisional' AND bet IN (SELECT bet FROM auto_games WHERE game = ?1)").bind(g.id)]); continue; }
     // A schedule file must never wipe stats that are already in.
     if (old && old.status === "final" && !["final", "postponed", "cancelled", "suspended"].includes(g.status)) { refused.push(g.id); continue; }
     if (old && parse(old.body)?.complete && !g.complete && g.status === "final") { refused.push(g.id); continue; }
+    const kickoff = Date.parse(g.kickoff);
+    const orig = g.status !== "postponed" ? null : old?.status === "postponed" ? old.orig : old?.kickoff ?? kickoff;
+    // Open offers aren't touched by grading, so anyone looking at one hears about a change that could open or close it.
+    const matters = !old || old.status !== g.status || old.kickoff !== kickoff || !same(parse(old.body)?.who, g.who);
     await db.batch([
-      db.prepare("INSERT INTO games (id, season, week, kickoff, status, as_of, hash, rev, source, body) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 1, ?8, ?9) ON CONFLICT (id) DO UPDATE SET kickoff = ?4, status = ?5, as_of = ?6, hash = ?7, rev = rev + 1, source = ?8, body = ?9 WHERE as_of < ?6").bind(g.id, g.season, g.week, Date.parse(g.kickoff), g.status, at, hash, source, text),
+      db.prepare("INSERT INTO games (id, season, week, kickoff, status, as_of, hash, rev, source, body, orig, began) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 1, ?8, ?9, ?10, ?11) ON CONFLICT (id) DO UPDATE SET kickoff = ?4, status = ?5, as_of = ?6, hash = ?7, rev = rev + 1, source = ?8, body = ?9, orig = ?10, began = MAX(began, ?11) WHERE as_of < ?6").bind(g.id, g.season, g.week, kickoff, g.status, at, hash, source, text, orig, BEGUN.includes(g.status) ? 1 : 0),
+      ...(matters ? [db.prepare("UPDATE bets SET updated = ?1 WHERE state = 'sent' AND ((json_extract(terms, '$.season') = ?2 AND json_extract(terms, '$.week') <= ?3) OR id IN (SELECT bet FROM auto_games WHERE game = ?4))").bind(Math.max(now, Date.now()), g.season, g.week, g.id)] : []),
       db.prepare("UPDATE autos SET due = 1, seq = seq + 1 WHERE bet IN (SELECT bet FROM auto_games WHERE game = ?1)").bind(g.id),
     ]);
     changed++;

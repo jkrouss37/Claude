@@ -5,7 +5,7 @@ import { decStr } from "../engine/decimal.ts";
 /** A shared challenge as the server sends it. Nothing in `terms` is trusted yet. */
 export interface Bet {
   id: string; sender: string; receiver: string; senderName: string; receiverName: string; side: "A" | "B"; state: Remote["state"]; rev: number; created: number; updated: number;
-  terms: unknown; proposal: Offer | null; result: Offer | null; log: { at: number; by: string; type: string; note?: string }[]; track?: unknown; league?: string; turn?: string; counter?: unknown; closes?: number;
+  terms: unknown; proposal: Offer | null; result: Offer | null; log: { at: number; by: string; type: string; note?: string }[]; track?: unknown; league?: string; turn?: string; counter?: unknown; closes?: number; gate?: unknown;
 }
 export interface Offer { kind: "result" | "void"; by: string; at: number; lines?: unknown; source?: unknown; reason?: unknown }
 
@@ -39,7 +39,7 @@ export function fromBet(b: Bet, me: string): Challenge | null {
       audit: b.log.map((l) => ({ at: at(l.at), type: l.type, note: typeof l.note === "string" ? l.note : `${l.by} ${SAID[l.type] ?? l.type}.` })),
       remote: {
         id: b.id, rev: b.rev, buddyId: sentByMe ? b.receiver : b.sender, buddy: sentByMe ? b.receiverName : b.senderName, mine: sentByMe ? b.side : theirs, sentByMe, state: b.state,
-        proposal: offer, track: progress, league: b.league ?? null, myTurn: b.turn ? b.turn === me : null, counter: b.counter ?? null, closes: b.closes ?? null,
+        proposal: offer, track: progress, league: b.league ?? null, myTurn: b.turn ? b.turn === me : null, counter: b.counter ?? null, closes: b.closes ?? null, gate: b.gate ?? null,
       },
     });
     if (base.remote?.proposal?.kind === "result" && !tally(base, base.remote.proposal.lines).ok) base.remote.proposal = null;
@@ -68,7 +68,7 @@ export const dropMissing = (cs: Challenge[], seen: Set<string>): Challenge[] => 
 
 /** Is this one waiting on you? */
 export const myTurn = (c: Challenge): boolean => c.remote?.state === "sent" && (c.remote.myTurn ?? !c.remote.sentByMe);
-export const needsMe = (c: Challenge): boolean => !!c.remote && (myTurn(c) || (!!c.remote.proposal && !c.remote.proposal.mine));
+export const needsMe = (c: Challenge): boolean => !!c.remote && ((myTurn(c) && !closed(c)) || (!!c.remote.proposal && !c.remote.proposal.mine));
 export const proposalText = (c: Challenge): string => {
   const p = c.remote?.proposal;
   if (!p) return "";
@@ -76,3 +76,8 @@ export const proposalText = (c: Challenge): string => {
   const t = tally(c, p.lines);
   return t.ok ? `${decStr(t.A)} to ${decStr(t.B)}. ${t.outcome === "push" ? "A push" : wins(t.outcome === "A" ? c.nameA : c.nameB)}. Stats from ${p.source || "a buddy"}${p.reason ? `. ${p.reason}` : ""}` : "";
 };
+
+/** When an open offer stops being open. No time from a server that says it's open means there isn't one yet. */
+export const closesAt = (c: Challenge): number | null => c.remote?.closes ?? (c.remote?.gate ? null : c.remote?.track?.lock ?? null);
+export const closed = (c: Challenge): boolean => { const n = closesAt(c); return c.remote?.state === "sent" && (c.remote.gate?.open === false || (n !== null && n <= Date.now())); };
+export const whyClosed = (c: Challenge): string => c.remote?.gate?.why || "The first game has started, so this offer can't be accepted anymore.";

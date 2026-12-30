@@ -14,8 +14,10 @@ export const SCORING_VERSION = 1;
 export interface FeedPlayer { n: string; p: string; t: string; s: Partial<Record<Component, number>> }
 export interface FeedGame {
   id: string; season: number; type: "REG" | "POST"; week: number; kickoff: string; home: string; away: string;
-  status: "scheduled" | "live" | "final" | "postponed" | "suspended" | "cancelled"; period?: string; clock?: string; score?: [away: number, home: number];
+  status: "scheduled" | "live" | "final" | "postponed" | "suspended" | "cancelled" | "unlisted"; period?: string; clock?: string; score?: [away: number, home: number];
   complete: boolean; asOf: string; players: Record<string, FeedPlayer>;
+  /** Everyone on either roster, by league id: name key, position, team. This is how the server knows who plays where. */
+  who?: Record<string, [name: string, position: string, team: string]>;
 }
 /** Fixed when a challenge is sent: which league player and which game settle it. */
 export interface Auto { v: 1; players: Record<string, { nfl: string; game: string }> }
@@ -70,6 +72,8 @@ export function track(c: Challenge, auto: Auto, games: Record<string, FeedGame |
 
   if (gs.length < ids.length || all.some((p) => !auto.players[p.id])) return out("review", "A game or player in this challenge couldn't be matched to the stats.");
   const off = gs.find((g) => g.status === "postponed" || g.status === "cancelled" || g.status === "suspended");
+  const gone = gs.find((g) => g.status === "unlisted");
+  if (gone) return out("review", `${gone.away} at ${gone.home} isn't on the NFL schedule anymore. It may have been moved or cancelled. Agree on what happens next, or void it.`);
   if (off) return out("review", `${off.away} at ${off.home} was ${off.status}. Agree on what happens next, or void it.`);
   if (wrong.length) return out("review", `The stats for ${wrong.join(" and ")} don't match the player in this challenge.`);
   if (gs.every((g) => g.status === "final" && g.complete)) return missing.length ? out("review", `There's no stat line for ${missing.join(" and ")}. ${missing.length > 1 ? "They" : "He"} may not have played. A missing line never counts as zero.`) : out("ready");

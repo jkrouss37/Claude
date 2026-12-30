@@ -1,0 +1,2 @@
+ALTER TABLE games DROP COLUMN orig;
+ALTER TABLE games DROP COLUMN began;

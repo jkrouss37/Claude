@@ -9,7 +9,7 @@ const run = promisify(execFile);
 export async function roadmap(k) {
   const { assert, root, nfl, URL_, check, btn, tab, snap, review, setLine, wake, join, inviteUrl, linked, N, audit } = k;
   const feed = async (dir) => { if (!dir) await fetch(`${URL_.replace(/\/$/, "")}/test-reset`); return sendFeed(dir ?? nfl); };
-  const sendFeed = (dir) => run(process.execPath, [path.join(root, "scripts/ingest.ts")], { env: { ...process.env, NODE_NO_WARNINGS: "1", INGEST_SECRET: "e2e-secret", SITE_URL: URL_, NFL_DIR: dir, SEASON: "2026" } });
+  const sendFeed = (dir, status) => run(process.execPath, [path.join(root, "scripts/ingest.ts")], { env: { ...process.env, NODE_NO_WARNINGS: "1", INGEST_SECRET: "e2e-secret", SITE_URL: URL_, NFL_DIR: dir, SEASON: "2026", ...(status ? { STATUS_FILE: status } : {}) } });
   /** The same season with week 17 played: every rostered player repeats week 16, except the receiving yards given here. */
   const played = async (name, yards, teams) => {
     const dir = path.join(path.dirname(nfl), name); await mkdir(dir, { recursive: true });
@@ -19,7 +19,7 @@ export async function roadmap(k) {
     const stats = await read("stats-2026.csv.gz"); const h = stats[0];
     const more = stats.filter((r) => r[col(h, "week")] === "16" && ids[r[col(h, "team")]]).map((r) => { const n = [...r]; n[col(h, "week")] = "17"; n[col(h, "game_id")] = ids[r[col(h, "team")]]; const y = yards[r[col(h, "player_display_name")]]; if (y !== undefined) n[col(h, "receiving_yards")] = String(y); return n; });
     const save = (f, rows) => writeFile(path.join(dir, f), gzipSync(rows.map((r) => r.join(",")).join("\n")));
-    await save("games.csv.gz", games); await save("stats-2026.csv.gz", [...stats, ...more]); return dir;
+    await save("games.csv.gz", games); await save("stats-2026.csv.gz", [...stats, ...more]); await writeFile(path.join(dir, "rosters-2026.csv.gz"), await readFile(path.join(nfl, "rosters-2026.csv.gz"))); return dir;
   };
   const at = async (p, v) => { await p.goto(`${URL_}#more`); await p.goto(`${URL_}#${v}`); };
   const addTeam = async (p, name, text) => { await at(p, "rosters"); await btn(p, "Add your roster").first().click(); await btn(p, "Paste").click(); await p.getByLabel("Roster text").fill(text); await btn(p, "Check players").click(); await p.getByLabel("Roster name").fill(name); await btn(p, "Save roster").click(); await p.getByText(/\d+ of \d+ for week/).first().waitFor(); };
@@ -190,7 +190,19 @@ export async function roadmap(k) {
     await feed(); const { a, b } = await pairOf("Ivy", "Max");
     const build = async () => { await at(a, "buddies"); await btn(a, "Compare teams").click(); await k.priced(a); await btn(a, "Yards", true).click(); await a.locator(".matchup").first().click(); await setLine(a, "3.5"); await review(a); await btn(a, `Send to ${N("Max")}`).click(); };
     await build(); await a.getByText(/to answer/).first().waitFor(); await wake(b); await at(b, "home"); await btn(b, "Review offer").click(); await btn(b, "Accept", true).waitFor();
-    await feed(await played("begun", { "Ja'Marr Chase": 80 })); await btn(b, "Accept", true).click(); await b.getByText(/game has already started, so it's too late for this challenge/).waitFor(); const why = await b.locator(".err").first().innerText(); assert.deepEqual(await b.evaluate(audit), []); await snap(b, "phone-too-late.png");
+    await feed(await played("begun", { "Ja'Marr Chase": 80 })); await btn(b, "Accept", true).click(); const said = b.getByText(/game has already started, so it's too late for this challenge/); await said.first().waitFor(); const why = await said.first().innerText(); await btn(b, "Accept", true).waitFor({ state: "hidden" }); assert.equal(await said.count(), 1, "the reason is shown once"); assert.equal(await b.locator('b.count[aria-label$="waiting on you"]').count(), 0, "a closed offer isn't your move"); assert.deepEqual(await b.evaluate(audit), []); await snap(b, "phone-too-late.png");
     await build(); await a.getByText(/game has already started, so it's too late for this challenge/).waitFor(); assert.ok((await a.locator("dialog").innerText()).includes(why.trim().split(".")[0])); assert.match(await a.locator("dialog").innerText(), /your draft is saved/); await a.waitForFunction(() => { const s = JSON.parse(localStorage.getItem("buddy-bets.state")).challenges; return s.filter((c) => c.remote).length === 1 && s.filter((c) => !c.remote).length === 1; });
+  });
+
+  await check("postponed, then suspended, beside a game still to come: phone and desktop say the same thing, and it can be declined", async () => {
+    await feed(); const { a, b } = await pairOf("Ona", "Rex"); await b.setViewportSize({ width: 1280, height: 860 });
+    const mark = async (status) => { const f = path.join(path.dirname(nfl), `${status}.json`); const games = gunzipSync(await readFile(path.join(nfl, "games.csv.gz"))).toString(); const id = /2026_17_\w*CIN\w*/.exec(games)[0]; await writeFile(f, JSON.stringify({ v: 1, games: { [id]: { status, source: "made up for this check" } } })); await sendFeed(nfl, f); };
+    await at(a, "buddies"); await btn(a, "Compare teams").click(); await k.priced(a); await btn(a, "Yards", true).click(); await btn(a, /Change the line:.*Ja'Marr Chase against/).first().click(); await setLine(a, "3.5"); await review(a); await btn(a, `Send to ${N("Rex")}`).click(); await a.getByText(/to answer/).first().waitFor();
+    await mark("postponed"); await wake(b); await at(b, "home"); await btn(b, "Review offer").click(); await b.getByText(/CIN.* was postponed|at CIN was postponed/).first().waitFor(); assert.ok(await btn(b, "Accept", true).isEnabled()); assert.ok(await btn(b, "Counter", true).isEnabled()); assert.deepEqual(await b.evaluate(audit), []); await snap(b, "desktop-postponed.png");
+    await wake(a); await at(a, "challenges"); await a.locator(".slip, .ticket").first().waitFor(); if (await a.locator(".slip").count()) await a.locator(".slip").first().click(); await a.getByText(/was postponed/).first().waitFor(); assert.deepEqual(await a.evaluate(audit), []); await snap(a, "phone-postponed.png");
+    // Still on screen when play is suspended: accepting is refused with the reason, then both see it closed.
+    await mark("suspended"); await btn(b, "Accept", true).click(); await b.getByText(/started and was suspended, so it's too late/).first().waitFor();
+    for (const p of [a, b]) { await wake(p); await at(p, "challenges"); await p.locator(".slip, .ticket").first().waitFor(); if (!(await p.locator(".ticket").count())) await p.locator(".slip").first().click(); await p.locator(".caution").filter({ hasText: "started and was suspended" }).waitFor(); assert.equal(await btn(p, "Accept", true).count(), 0); assert.equal(await btn(p, "Counter", true).count(), 0); assert.deepEqual(await p.evaluate(audit), []); }
+    await snap(b, "desktop-suspended.png"); await b.setViewportSize({ width: 390, height: 844 }); await snap(b, "phone-suspended.png"); await btn(b, "Decline", true).click(); await b.getByText("Declined").first().waitFor(); await wake(a); await a.getByText(/declined/i).first().waitFor();
   });
 }

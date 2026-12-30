@@ -40,18 +40,38 @@ GitHub can switch off timers in a public repository after 60 days without activi
 
 The older way still works too: `INGEST_SECRET` and `SITE_URL` send signed results straight to the Worker.
 
-## Releasing the audit fixes (BB-AUDIT-01 to 05)
+## When a game is postponed, suspended or cancelled
+
+nflverse has no status for these. A cancelled game just disappears from its schedule. So the owner says it, in `hosting/game-status.json` on the branch the stats job checks out:
+
+```json
+{ "v": 1, "games": { "2026_17_BUF_CIN": { "status": "suspended", "source": "nfl.com, Jan 2" } } }
+```
+
+- `status` is `postponed`, `suspended` or `cancelled`. `source` is required, so there's a record of where it came from.
+- Add `"kickoff": "2027-01-04T18:00:00Z"` (UTC) for a new time, or for a game nflverse has dropped.
+- Then run the job: Actions, Buddy Bets stats, Run workflow. The site picks it up within about 10 minutes.
+- **The mark wins until you remove it**, even over a score. The job warns when a marked game has a final score. Remove the mark once the game is really over, and the challenge settles itself.
+- A mistake in the file stops the job and changes nothing. GitHub emails you.
+- Once a game has been live, suspended or final, no later mark opens it to new offers. Marking the wrong game as suspended can't be undone for new offers on that game.
+
+You'll know to look when `health` lists a game with no score a day after kickoff, or one that's gone from the schedule. Offers on a vanished game are refused, and accepted ones ask both people to decide.
+
+There's no live in-game status. During a game the app says there's been no update since kickoff.
+
+## Releasing the audit fixes (BB-AUDIT-01 to 05 and FOLLOWUP-01 to 04)
 
 Not released yet. In order:
 
 1. Note the live Worker version and the D1 Time Travel bookmark.
-2. Run `migrations/003_integrity.sql` once. It adds two columns to `autos` and marks results that are already final. The Worker that's live keeps working after it.
-3. Upload the new Worker with the same settings and the same `SITE`. Phones still on the old app keep working.
-4. Run the `UPDATE` at the end of `003_integrity.sql` again, for anything that became final between steps 2 and 3.
-5. Point `SITE` at the new build. `POST /api/health` should answer `"ok": true`.
-6. Replace the workflow on `main` with `docs/stats-job.example.yml`, which adds the alarm.
+2. Bring `buddy-bets-roadmap` up to date and run the stats job once, so files carry rosters. The Worker that's live reads them without trouble. Give it an hour to load them.
+3. Run `migrations/003_integrity.sql`, then `migrations/004_status.sql`, once each. They add two columns to `autos` and two to `games`, and mark results that are already final and games that have begun. The Worker that's live keeps working after it.
+4. Upload the new Worker with the same settings and the same `SITE`. Phones still on the old app keep working.
+5. Run the `UPDATE` at the end of each of those two files again, for anything that changed between steps 3 and 4.
+6. Point `SITE` at the new build. `POST /api/health` should answer `"ok": true` and `"noRosters": 0`.
+7. Replace the workflow on `main` with `docs/stats-job.example.yml`, which adds the alarm.
 
-To go back: roll the Worker back and set `SITE` to the old commit. Leave the two columns; the old Worker ignores them. If you later go forward again, repeat step 4.
+To go back: roll the Worker back and set `SITE` to the old commit. Leave the new columns; the old Worker ignores them. If you later go forward again, repeat step 5.
 
 Anything recorded before the fix without a usable score (`SELECT bet FROM ledger WHERE outcome = 'unknown'`) shows as accepted and still needing a result. Both people can enter it again. Nothing is filled in for them.
 

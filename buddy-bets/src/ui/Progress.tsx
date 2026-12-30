@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { adjusted, standingText, stillNeeds } from "../domain/grade.ts";
 import { exactScore } from "../domain/scoring.ts";
 import { getStat } from "../domain/stats.ts";
+import { closed, closesAt, whyClosed } from "../domain/remote.ts";
 import type { Challenge, ChallengePlayer, TrackView } from "../domain/types.ts";
 import { add, dec, type Dec, decStr, signed, ZERO } from "../engine/decimal.ts";
 import { act, ask, useSocial } from "../net/social.ts";
@@ -11,9 +12,6 @@ import { useTask } from "./Buddies.tsx";
 
 const HOURS = 3600e3;
 export const at = (n: number): string => when(new Date(n).toISOString());
-/** When an open offer stops being open. Known for hand-settled ones too, if the server found the games. */
-export const closesAt = (c: Challenge): number | null => c.remote?.closes ?? c.remote?.track?.lock ?? null;
-export const closed = (c: Challenge): boolean => { const n = closesAt(c); return c.remote?.state === "sent" && n !== null && n <= Date.now(); };
 
 /** Short words for where an automatic challenge stands. */
 export function trackLabel(c: Challenge): string {
@@ -28,7 +26,7 @@ export function trackLabel(c: Challenge): string {
 export function trackLine(c: Challenge): string {
   const t = c.remote?.track;
   const n = closesAt(c);
-  if (c.remote?.state === "sent") return closed(c) ? "The games have started, so this offer has closed" : n === null ? "" : `Answer by ${at(n)}`;
+  if (c.remote?.state === "sent") return closed(c) ? c.remote.gate?.why || "The games have started, so this offer has closed" : n === null ? c.remote.gate?.note ? "Postponed, no new kickoff time yet" : "" : `Answer by ${at(n)}`;
   if (!t || !c.remote) return "";
   if (c.remote.state !== "accepted") return "";
   if (t.state === "scheduled") return `Locks ${at(t.lock)}, then settles itself`;
@@ -43,14 +41,15 @@ export function playerTotal(c: Challenge, t: TrackView, p: ChallengePlayer): str
   if (c.scoring) return decStr(exactScore(c.scoring, Object.fromEntries(Object.entries(l.comps).map(([k, v]) => [k, dec(v)]))));
   return decStr(Object.values(l.comps).reduce<Dec>((a, v) => add(a, dec(v)), ZERO));
 }
-const STATUS = { scheduled: "Not started", live: "In play", final: "Final", postponed: "Postponed", suspended: "Suspended", cancelled: "Cancelled" } as const;
+const STATUS = { scheduled: "Not started", live: "In play", final: "Final", postponed: "Postponed", suspended: "Suspended", cancelled: "Cancelled", unlisted: "Off the schedule" } as const;
 
 export function Progress({ c }: { c: Challenge }) {
   const r = c.remote!;
   const t = r.track;
   const { offline, features } = useSocial();
   const task = useTask();
-  if (closed(c)) return <p className="hint">The first game has started, so this offer can't be accepted anymore.</p>;
+  if (closed(c)) return <p className={r.gate?.why ? "caution" : "hint"}>{whyClosed(c)}</p>;
+  if (r.state === "sent" && r.gate?.note) return <p className="notice">{r.gate.note}{closesAt(c) === null ? " It closes at the first kickoff once a time is set." : ` This offer is open until ${at(closesAt(c)!)}.`}</p>;
   if (!t) return features.includes("scoring") && ["sent", "accepted"].includes(r.state) ? <p className="hint">This one is settled by hand. Enter the final stats when the games end, and {r.buddy} confirms them.{r.state === "sent" && r.closes ? ` The offer is open until the first kickoff, ${at(r.closes)}.` : ""}</p> : null;
   const u = getStat(c.statId).unit;
   const started = t.lock <= Date.now();
@@ -70,7 +69,7 @@ export function Progress({ c }: { c: Challenge }) {
       {t.state === "review" && <p className="caution">{t.reason}</p>}
       {t.state === "provisional" && t.finalAt && <p>Stat corrections can still change this until {at(t.finalAt)}.</p>}
       {stale && <p className="caution">There's been no update since {when(t.updated!)}. You can enter the final stats yourselves.</p>}
-      {t.games.length > 0 && <ul className="games">{t.games.map((g) => <li key={g.id}><b>{g.away} at {g.home}</b><span>{STATUS[g.status]}{g.period ? `, ${g.period} ${g.clock}` : ""}{g.status === "scheduled" ? `, ${when(g.kickoff)}` : ""}{g.status === "final" && !g.complete ? ", stats on the way" : ""}</span></li>)}</ul>}
+      {t.games.length > 0 && <ul className="games">{t.games.map((g) => <li key={g.id}><b>{g.away} at {g.home}</b><span>{g.status === "scheduled" && Date.parse(g.kickoff) <= Date.now() ? "No update since kickoff" : STATUS[g.status]}{g.period ? `, ${g.period} ${g.clock}` : ""}{g.status === "scheduled" ? `, ${when(g.kickoff)}` : ""}{g.status === "final" && !g.complete ? ", stats on the way" : ""}</span></li>)}</ul>}
       {task.error && <p className="err" role="alert">{task.error}</p>}
       {moved && !r.proposal && <button type="button" disabled={task.busy || offline} onClick={() => void task.run(async () => { await act(c, "propose", { kind: "result", lines: t.suggest, source: `NFL stats (nflverse), week ${c.week}`, reason: "Later stat correction" }); say(`Sent to ${r.buddy} to confirm`); })}>Ask {r.buddy} to use the new stats</button>}
     </section>

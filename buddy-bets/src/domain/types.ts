@@ -95,7 +95,7 @@ export const result = obj({
 export type Result = Infer<typeof result>;
 
 export const remoteOffer = obj({ kind: oneOf(["result", "void"]), mine: bool, lines: record(finalLine, 10), source: str(120), reason: str(200) });
-const trackGame = obj({ id: str(30), home: str(5), away: str(5), kickoff: iso, status: oneOf(["scheduled", "live", "final", "postponed", "suspended", "cancelled"]), period: str(12), clock: str(12), complete: bool });
+const trackGame = obj({ id: str(30), home: str(5), away: str(5), kickoff: iso, status: oneOf(["scheduled", "live", "final", "postponed", "suspended", "cancelled", "unlisted"]), period: str(12), clock: str(12), complete: bool });
 const linesOf = record(finalLine, 10);
 /** Automatic progress from the server. Missing on challenges that are settled by hand. */
 export const trackView = obj({
@@ -110,6 +110,8 @@ export const remote = obj({
   myTurn: withDefault(nullable(bool), () => null),
   /** Open offers: the first kickoff involved, when the server knows it. */
   closes: withDefault(nullable(num(0, 1e14)), () => null),
+  /** Open offers: can it still be accepted, and why not? The server's word. Null from a server that doesn't say. */
+  gate: withDefault(nullable(obj({ open: bool, why: str(300), note: str(300) })), () => null),
   counter: withDefault(nullable(obj({ line: decimalText, points: int(0, 1e6), pA: withDefault(nullable(num(0, 1)), () => null), pB: withDefault(nullable(num(0, 1)), () => null), pPush: withDefault(nullable(num(0, 1)), () => null), n: int(1, 99) })), () => null),
   league: withDefault(nullable(str(40)), () => null), proposal: nullable(remoteOffer), track: withDefault(nullable(trackView), () => null),
 });

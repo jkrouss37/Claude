@@ -7,7 +7,7 @@ import { formatOdds, formatProb } from "../engine/odds.ts";
 import { findPlayer, weekLine } from "../domain/nfl.ts";
 import { loadNfl } from "../providers/nfl.ts";
 import { shortNames } from "../domain/rule.ts";
-import { myTurn, needsMe, proposalText } from "../domain/remote.ts";
+import { closed, myTurn, needsMe, proposalText } from "../domain/remote.ts";
 import { act, useSocial } from "../net/social.ts";
 import { say, update, useApp } from "../state/store.ts";
 import { Confirm, copy, Dialog, Field, FileButton, fileSlug, go, Seg, TextOut, when } from "./bits.tsx";
@@ -15,7 +15,7 @@ import { Empty } from "./Board.tsx";
 import { SendToBuddy, useTask } from "./Buddies.tsx";
 import { CounterDialog, CounterNote } from "./Counter.tsx";
 import { ResultCard } from "./Rivalry.tsx";
-import { closed, Progress, ResultHistory, trackLabel, trackLine } from "./Progress.tsx";
+import { Progress, ResultHistory, trackLabel, trackLine } from "./Progress.tsx";
 import { Ticket } from "./review.tsx";
 
 let request: { id: string; share: boolean } | null = null;
@@ -185,10 +185,10 @@ function SharedActions({ c, onSettle, onRematch, onShare }: { c: Challenge; onSe
       {r.state === "sent" && !closed(c) && !r.counter && <p className="notice">{!myTurn(c) ? `Waiting for ${r.buddy} to answer.` : `${r.buddy} sent you this. You have ${sideText(r.mine === "A" ? c.sideA : c.sideB)}.`}</p>}
       {p && <p className="notice"><b>{p.mine ? "You sent" : `${r.buddy} says`}:</b> {proposalText(c)}. {p.mine ? `It counts once ${r.buddy} confirms.` : ""}</p>}
       <Progress c={c} />
-      {t.error && <p className="err" role="alert">{t.error}</p>}
+      {t.error && !(closed(c) && t.error === r.gate?.why) && <p className="err" role="alert">{t.error}</p>}
       {offline && <p className="caution">You're offline. This is the last version seen here. Reconnect to answer or update it.</p>}
       <div className="row">
-        {r.state === "sent" && (!myTurn(c) ? <B onClick={() => does("cancel", "Taken back")}>Take it back</B> : closed(c) ? null : <><B go onClick={() => does("accept", "You're on")}>Accept</B><B onClick={() => does("decline", "Declined")}>Decline</B>{features.includes("counter") && <B onClick={() => setCountering(true)}>Counter</B>}</>)}
+        {r.state === "sent" && (!myTurn(c) ? <B onClick={() => does("cancel", "Taken back")}>Take it back</B> : closed(c) ? <B onClick={() => does("decline", "Declined")}>Decline</B> : <><B go onClick={() => does("accept", "You're on")}>Accept</B><B onClick={() => does("decline", "Declined")}>Decline</B>{features.includes("counter") && <B onClick={() => setCountering(true)}>Counter</B>}</>)}
         {p && !p.mine && <><B go onClick={() => does("confirm", p.kind === "void" ? "Voided" : "Result confirmed")}>{p.kind === "void" ? "Agree to void" : "Confirm result"}</B><B onClick={() => does("reject", "Turned down")}>{p.kind === "void" ? "Keep playing" : "That's not right"}</B></>}
         {p?.mine && <B onClick={() => does("withdraw", "Taken back")}>Take it back</B>}
         {r.state === "accepted" && <B go={!p && (!r.track || r.track.state === "review")} onClick={onSettle}>{p ? "Enter different stats" : "Enter final stats"}</B>}
