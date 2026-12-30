@@ -1,6 +1,8 @@
 # Roadmap and Phase 2 report
 
-December 30, 2026. **Nothing here is on the live site.** The live site is still commit `eb04b60`, with its original six tables and none of the new parts.
+December 30, 2026. **Released that morning with Jordan's approval.** Site commit `bc0887a`, Worker version `abbd8a27`, both migrations applied. On: `sharing, sleeper, leagues, counter, funnel`. Off: `scoring` and `push`.
+
+To go back: set `SITE` to `eb04b60` and empty `FLAGS`, or roll the Worker back to version `7a2e087a`. Database restore point before the change: `00000006-00000000-00005151-0dfc3413e771a2dbc754d51e98274e07`.
 
 ## Tickets
 

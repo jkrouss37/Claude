@@ -1,6 +1,6 @@
 # Before and after release
 
-Nothing here has been done to the live site. Each step needs Jordan's go-ahead.
+The first release went out on December 30, 2026. Still to do: automatic results, alerts, iPhone checks and the pilot.
 
 ## Before
 
