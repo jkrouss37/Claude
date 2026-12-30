@@ -131,3 +131,7 @@ League home shows This week, Standings and Rivalries. Start with a weekly featur
 - Track time to first shared suggestion, repeat upload count, sync failures, scoring delay, unresolved games, duplicate awards, notification opens, import mismatches and weekly participation. Keep identifiers and sensitive content out of analytics. Show measured results separately from targets.
 - First demo for Jordan — two clean profiles, one upload each, mutual opt-in, lineup edit, automatically refreshed suggestions, 2v1 challenge at +34.5, acceptance and revocation. Prove the accepted terms still match on both devices. Then demonstrate the scoring replay, notifications, provider refresh and league correction as those tickets land.
 - Prioritize working flows over redesign. Do not reopen completed visual work, expand to other sports, add real-money functions or rebuild the pricing model as part of these tickets.
+
+## Follow-on development
+
+Once the corresponding BB-01–09 dependencies are working, continue with [Buddy Bets Phase 2](../phase-2/BUDDY-BETS-PHASE-2.md). The next seven tickets include a Game Day experience, improved suggestions, counteroffers, price transparency and evaluation, weekly recaps, and beta readiness. Use its attached interactive prototype and passing reference tests. Reconcile the actual source baseline before implementing.
