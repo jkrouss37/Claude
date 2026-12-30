@@ -64,8 +64,8 @@ A game that has been live, suspended or final counts as started for good. A late
 
 ### FOLLOWUP-03: screens and server agree
 - Sync carries `gate: { open, why, note }`. The app shows the server's own reason, and a closed offer can still be declined.
-- The app that's live today doesn't know `gate`, so `closes` and `track` are set to give it the right answer too. A postponed offer there says it's settled by hand until the app updates.
-- Tested: 32 combinations of eight situations, manual or automatic, with or without a later game. In each, send, counter, accept, the new app and the old app agree.
+- The app that's live today doesn't know `gate`, so `closes` and `track` are set to help it. **Corrected in `BB-AUDIT-RELEASE-COMPLETION-2026-12-30.md`: this wasn't enough for the live app.** A postponed offer there says it's settled by hand until the app updates.
+- Tested: 32 combinations of eight situations, manual or automatic, with or without a later game. In each, send, counter, accept, the new app and a later version of the old app agree. That wasn't the live app, so it didn't prove what I said it did.
 - Closed offers no longer count as "your move".
 
 ### FOLLOWUP-04: a suspended later game counts

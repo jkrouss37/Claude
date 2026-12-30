@@ -66,10 +66,15 @@ Not released yet. In order:
 1. Note the live Worker version and the D1 Time Travel bookmark.
 2. Bring `buddy-bets-roadmap` up to date and run the stats job once, so files carry rosters. The Worker that's live reads them without trouble. Give it an hour to load them.
 3. Run `migrations/003_integrity.sql`, then `migrations/004_status.sql`, once each. They add two columns to `autos` and two to `games`, and mark results that are already final and games that have begun. The Worker that's live keeps working after it.
-4. Upload the new Worker with the same settings and the same `SITE`. Phones still on the old app keep working.
+4. Push the new build to `buddy-bets-site`. Then upload the new Worker **with `SITE` already set to that commit**, and every other setting the same, so the new rules and new screens arrive together.
 5. Run the `UPDATE` at the end of each of those two files again, for anything that changed between steps 3 and 4.
-6. Point `SITE` at the new build. `POST /api/health` should answer `"ok": true` and `"noRosters": 0`.
+6. `POST /api/health` should answer `"ok": true` and `"noRosters": 0`.
 7. Replace the workflow on `main` with `docs/stats-job.example.yml`, which adds the alarm.
+8. **Refresh every open copy before anyone plays.** Reload the tab, or close the Home Screen app fully and open it again. Then check that the page loads the new `app-*.js`. A page left open keeps running the old app until then. If `SELECT COUNT(*) FROM users` was 0 at step 1, only your own devices matter. Otherwise tell everyone to do it, and don't start the pilot until they have.
+
+What a page left open on the old app gets wrong: for an offer settled by hand, it still shows Accept after the offer has closed. The server refuses it and says why, so nothing wrong is recorded. For automatic offers it shows open and closed correctly, but says "the first game has started" whatever the reason, and shows a game that's off the schedule as cancelled.
+
+Name one person to watch for cancelled, postponed and suspended games, keep `game-status.json` up to date and clear its marks.
 
 To go back: roll the Worker back and set `SITE` to the old commit. Leave the new columns; the old Worker ignores them. If you later go forward again, repeat step 5.
 

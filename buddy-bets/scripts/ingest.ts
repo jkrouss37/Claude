@@ -4,7 +4,7 @@
 import { createHash, createHmac } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { gunzipSync } from "node:zlib";
-import { addRosters, applyMarks, buildFeed, readMarks } from "../src/domain/feed.ts";
+import { addRosters, applyMarks, buildFeed, checkSchedule, readMarks } from "../src/domain/feed.ts";
 import { source } from "./sources.mjs";
 
 const { INGEST_SECRET: secret, SITE_URL: site, NFL_DIR: dir, STATS_OUT: out } = process.env;
@@ -32,6 +32,7 @@ const stats = await csv(`stats-${season}.csv.gz`);
 if (!stats && games.split("\n").some((l) => l.startsWith(`${season}_01_`) && Date.parse(l.split(",").find((v) => /^\d{4}-\d\d-\d\d$/.test(v)) ?? "") < now.getTime() - 3 * 864e5)) throw new Error("The season has started but its stats are missing. Nothing was changed.");
 // Last two weeks for corrections, this one, and the next so offers can lock.
 const all = buildFeed({ games, stats }, season, Array.from({ length: 22 }, (_, i) => i + 1), asOf);
+if (!dir) checkSchedule(all);
 const past = Math.max(0, ...all.filter((g) => Date.parse(g.kickoff) < now.getTime()).map((g) => g.week));
 const rosters = await csv(`rosters-${season}.csv.gz`);
 if (!rosters) throw new Error("No rosters. Nothing was changed.");

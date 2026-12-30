@@ -19,7 +19,7 @@ const save = (db, s) => db.prepare("INSERT INTO meta (k, v) VALUES ('pull', ?1) 
  * and tried later, behind any that haven't been tried, so it can't hold up the others.
  *   at     time on the newest list       seen   when a list last loaded     ok    when a game was last stored
  *   bad    the list itself is failing    fails  games that won't load       held  versions refused as older or less complete
- *   left   games still to load           since  when that wait began
+ *   left   games still to load or mark         since  when that wait began
  */
 export async function pull(db, env, now = Date.now()) {
   if (!env.statsUrl || !env.flags.has("scoring")) return 0;
@@ -57,8 +57,11 @@ export async function pull(db, env, now = Date.now()) {
   // nflverse drops a cancelled game instead of saying so, and a game moved to another week gets a new id. One that's
   // missing while the rest of its week is listed can't be trusted until it's back.
   const weeks = [...new Set(list.map(([id]) => id.slice(0, 7)))];
-  const gone = (await db.prepare("SELECT id, body FROM games WHERE substr(id, 1, 7) IN (SELECT value FROM json_each(?1)) AND id NOT IN (SELECT value FROM json_each(?2)) AND status NOT IN ('final', 'unlisted') AND as_of < ?3 ORDER BY kickoff LIMIT ?4").bind(JSON.stringify(weeks), JSON.stringify(list.map(([id]) => id)), Math.min(at, now), PER_RUN).all()).results;
-  const next = want.filter(([id]) => !fails[id] || fails[id].until <= now).sort(([a], [b]) => (fails[a]?.until ?? 0) - (fails[b]?.until ?? 0)).slice(0, PER_RUN - gone.length);
+  const gone = (await db.prepare("SELECT id FROM games WHERE substr(id, 1, 7) IN (SELECT value FROM json_each(?1)) AND id NOT IN (SELECT value FROM json_each(?2)) AND status NOT IN ('final', 'unlisted') AND as_of < ?3 ORDER BY kickoff").bind(JSON.stringify(weeks), JSON.stringify(list.map(([id]) => id)), Math.min(at, now)).all()).results;
+  const ready = want.filter(([id]) => !fails[id] || fails[id].until <= now).sort(([a], [b]) => (fails[a]?.until ?? 0) - (fails[b]?.until ?? 0)).slice(0, PER_RUN);
+  // Vanished games come first, soonest kickoff first, but always leave a place for a file that's ready to load.
+  const drop = gone.slice(0, PER_RUN - (ready.length ? 1 : 0));
+  const next = ready.slice(0, PER_RUN - drop.length);
   const games = [];
   await Promise.all(next.map(async ([id, h]) => {
     try {
@@ -76,12 +79,13 @@ export async function pull(db, env, now = Date.now()) {
   }));
   const order = next.map(([id]) => id);
   games.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
-  const lost = gone.map((g) => ({ ...parse(g.body), status: "unlisted", complete: false, players: {}, asOf: index.at }));
+  const lost = !drop.length ? [] : (await db.prepare("SELECT body FROM games WHERE id IN (SELECT value FROM json_each(?1)) ORDER BY kickoff").bind(JSON.stringify(drop.map((g) => g.id))).all()).results.map((g) => ({ ...parse(g.body), status: "unlisted", complete: false, players: {}, asOf: index.at }));
   if (games.length || lost.length) {
     const r = await ingest(db, { source: String(index.source ?? "nflverse"), games: [...lost, ...games] }, now);
     for (const g of games) { delete fails[g.id]; if (r.refused.includes(g.id)) held[g.id] = list.find(([id]) => id === g.id)[1]; }
   }
-  const left = want.length - games.length;
+  // Both kinds of work count, so the next run carries on even when the list itself hasn't changed.
+  const left = want.length - games.length + gone.length - lost.length;
   await save(db, { at, ok: games.length ? now : s.ok, seen: now, bad: null, fails, held, left, since: left ? s.since ?? now : null });
   return games.length + lost.length;
 }

@@ -113,11 +113,14 @@ export async function gateRows(db, rows, now) {
 }
 export const KEPT = "(SELECT group_concat(game) FROM auto_games WHERE bet = b.id)";
 /**
- * Older apps only know `closes` and the kickoff inside `track`, so both are set to give the right answer there too:
- * a refused offer is already closed, and one waiting on a postponed game carries no past kickoff.
+ * What an app is told about an offer. Apps from before `gate` go only by `track.lock`, so it always matches `closes`:
+ * a refused offer is already closed, and one waiting on a postponed game carries no kickoff. An offer settled by hand
+ * has no track, so those apps keep showing Accept on a closed one. The server refuses it and says why.
+ * `old` apps also can't read "unlisted", so they get the nearest status they know. The reason beside it stays exact.
  */
-export function gateView(g, track, now) {
-  if (!g) return track ? { track } : {};
-  if (g.why) return { ...(track ? { track } : {}), closes: Math.min(now, track?.lock || now), gate: { open: false, why: g.why, note: "" } };
-  return { ...(track && g.closes ? { track } : {}), ...(g.closes ? { closes: g.closes } : {}), gate: { open: true, why: "", note: g.note } };
+export function gateView(g, track, now, old = false) {
+  const t = track && old ? { ...track, games: (track.games ?? []).map((x) => (x.status === "unlisted" ? { ...x, status: "cancelled" } : x)) } : track;
+  if (!g) return t ? { track: t } : {};
+  const closes = g.why ? Math.min(now, t?.lock || now) : g.closes;
+  return { ...(t && closes ? { track: { ...t, lock: closes } } : {}), ...(closes ? { closes } : {}), gate: { open: !g.why, why: g.why ?? "", note: g.why ? "" : g.note } };
 }

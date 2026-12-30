@@ -55,15 +55,15 @@ const ROWS = `SELECT b.*, s.name AS senderName, r.name AS receiverName, x.state 
  * Oldest change first, ties broken by id. A challenge that changes while someone is paging moves
  * ahead of them and is met again later, so none can be skipped.
  */
-async function history(db, me, from, after, limit, now) {
+async function history(db, me, from, after, limit, now, old = false) {
   const r = (await db.prepare(`${ROWS} FROM (SELECT id FROM bets WHERE (sender = ?1 OR receiver = ?1) AND updated >= ?2 AND (updated, id) > (?3, ?4) ORDER BY updated, id LIMIT ?5) k JOIN bets b ON b.id = k.id JOIN users s ON s.id = b.sender JOIN users r ON r.id = b.receiver LEFT JOIN autos x ON x.bet = b.id ORDER BY b.updated, b.id`).bind(me.id, from, after?.at ?? -1, after?.id ?? "", limit + 1).all()).results;
   const rows = r.slice(0, limit);
   const end = rows.at(-1);
   const gate = await gateRows(db, rows, now);
-  return { bets: rows.map((b) => shown(b, gate.get(b.id), now)), next: r.length > limit ? { at: end.updated, id: end.id } : null };
+  return { bets: rows.map((b) => shown(b, gate.get(b.id), now, old)), next: r.length > limit ? { at: end.updated, id: end.id } : null };
 }
 const cursor = (v) => (v === undefined || v === null ? null : Number.isFinite(v.at) && typeof v.id === "string" && v.id.length <= 60 ? { at: v.at, id: v.id } : no(400, "That place in the list wasn't readable."));
-const shown = (b, g, now) => ({ id: b.id, sender: b.sender, receiver: b.receiver, senderName: b.senderName, receiverName: b.receiverName, side: b.side, state: b.state, rev: b.rev, created: b.created, updated: b.updated, terms: JSON.parse(b.terms), proposal: b.proposal && JSON.parse(b.proposal), result: b.result && JSON.parse(b.result), log: JSON.parse(b.log), ...gateView(g, b.track ? tracked(b) : null, now), ...(b.league ? { league: b.league } : {}), ...(b.versions ? { turn: b.turn, counter: { ...parse(b.was), n: b.versions } } : {}) });
+const shown = (b, g, now, old) => ({ id: b.id, sender: b.sender, receiver: b.receiver, senderName: b.senderName, receiverName: b.receiverName, side: b.side, state: b.state, rev: b.rev, created: b.created, updated: b.updated, terms: JSON.parse(b.terms), proposal: b.proposal && JSON.parse(b.proposal), result: b.result && JSON.parse(b.result), log: JSON.parse(b.log), ...gateView(g, b.track ? tracked(b) : null, now, old), ...(b.league ? { league: b.league } : {}), ...(b.versions ? { turn: b.turn, counter: { ...parse(b.was), n: b.versions } } : {}) });
 const tracked = (b) => { const t = parse(b.track); return t && { ...t, state: b.autoState, lock: b.lock, finalAt: b.finalAt }; };
 
 async function everything(db, me, body, env) {
@@ -73,7 +73,7 @@ async function everything(db, me, body, env) {
   const after = cursor(body.after);
   // Later pages are challenges only. Everything else came with the first.
   if (after) return { now, ...(await history(db, me, from, after, PAGE, now)) };
-  const page = await history(db, me, from, null, body.paged === true ? PAGE : LEGACY, now);
+  const page = await history(db, me, from, null, body.paged === true ? PAGE : LEGACY, now, body.paged !== true);
   const people = await db.prepare("SELECT u.id, u.name, l.state, l.asker FROM links l JOIN users u ON u.id = CASE WHEN l.a = ?1 THEN l.b ELSE l.a END WHERE l.a = ?1 OR l.b = ?1").bind(me.id).all();
   return {
     me: { id: me.id, name: me.name, invite: me.invite }, now,

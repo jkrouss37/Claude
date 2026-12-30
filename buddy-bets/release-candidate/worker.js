@@ -771,10 +771,11 @@ async function gateRows(db, rows, now) {
   return new Map(sent.map((o, i) => [o.id, got[i]]));
 }
 var KEPT = "(SELECT group_concat(game) FROM auto_games WHERE bet = b.id)";
-function gateView(g, track2, now) {
-  if (!g) return track2 ? { track: track2 } : {};
-  if (g.why) return { ...track2 ? { track: track2 } : {}, closes: Math.min(now, track2?.lock || now), gate: { open: false, why: g.why, note: "" } };
-  return { ...track2 && g.closes ? { track: track2 } : {}, ...g.closes ? { closes: g.closes } : {}, gate: { open: true, why: "", note: g.note } };
+function gateView(g, track2, now, old = false) {
+  const t = track2 && old ? { ...track2, games: (track2.games ?? []).map((x) => x.status === "unlisted" ? { ...x, status: "cancelled" } : x) } : track2;
+  if (!g) return t ? { track: t } : {};
+  const closes = g.why ? Math.min(now, t?.lock || now) : g.closes;
+  return { ...t && closes ? { track: { ...t, lock: closes } } : {}, ...closes ? { closes } : {}, gate: { open: !g.why, why: g.why ?? "", note: g.why ? "" : g.note } };
 }
 
 // hosting/grade.js
@@ -1371,8 +1372,10 @@ async function pull(db, env, now = Date.now()) {
   const fails = Object.fromEntries(Object.entries(s.fails).filter(([id3]) => open2.has(id3)));
   const held3 = Object.fromEntries(list.filter(([id3, h]) => s.held[id3] === h));
   const weeks = [...new Set(list.map(([id3]) => id3.slice(0, 7)))];
-  const gone = (await db.prepare("SELECT id, body FROM games WHERE substr(id, 1, 7) IN (SELECT value FROM json_each(?1)) AND id NOT IN (SELECT value FROM json_each(?2)) AND status NOT IN ('final', 'unlisted') AND as_of < ?3 ORDER BY kickoff LIMIT ?4").bind(JSON.stringify(weeks), JSON.stringify(list.map(([id3]) => id3)), Math.min(at, now), PER_RUN).all()).results;
-  const next = want.filter(([id3]) => !fails[id3] || fails[id3].until <= now).sort(([a], [b]) => (fails[a]?.until ?? 0) - (fails[b]?.until ?? 0)).slice(0, PER_RUN - gone.length);
+  const gone = (await db.prepare("SELECT id FROM games WHERE substr(id, 1, 7) IN (SELECT value FROM json_each(?1)) AND id NOT IN (SELECT value FROM json_each(?2)) AND status NOT IN ('final', 'unlisted') AND as_of < ?3 ORDER BY kickoff").bind(JSON.stringify(weeks), JSON.stringify(list.map(([id3]) => id3)), Math.min(at, now)).all()).results;
+  const ready = want.filter(([id3]) => !fails[id3] || fails[id3].until <= now).sort(([a], [b]) => (fails[a]?.until ?? 0) - (fails[b]?.until ?? 0)).slice(0, PER_RUN);
+  const drop = gone.slice(0, PER_RUN - (ready.length ? 1 : 0));
+  const next = ready.slice(0, PER_RUN - drop.length);
   const games = [];
   await Promise.all(next.map(async ([id3, h]) => {
     try {
@@ -1389,7 +1392,7 @@ async function pull(db, env, now = Date.now()) {
   }));
   const order = next.map(([id3]) => id3);
   games.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
-  const lost = gone.map((g) => ({ ...parse(g.body), status: "unlisted", complete: false, players: {}, asOf: index.at }));
+  const lost = !drop.length ? [] : (await db.prepare("SELECT body FROM games WHERE id IN (SELECT value FROM json_each(?1)) ORDER BY kickoff").bind(JSON.stringify(drop.map((g) => g.id))).all()).results.map((g) => ({ ...parse(g.body), status: "unlisted", complete: false, players: {}, asOf: index.at }));
   if (games.length || lost.length) {
     const r = await ingest(db, { source: String(index.source ?? "nflverse"), games: [...lost, ...games] }, now);
     for (const g of games) {
@@ -1397,7 +1400,7 @@ async function pull(db, env, now = Date.now()) {
       if (r.refused.includes(g.id)) held3[g.id] = list.find(([id3]) => id3 === g.id)[1];
     }
   }
-  const left = want.length - games.length;
+  const left = want.length - games.length + gone.length - lost.length;
   await save(db, { at, ok: games.length ? now : s.ok, seen: now, bad: null, fails, held: held3, left, since: left ? s.since ?? now : null });
   return games.length + lost.length;
 }
@@ -1769,15 +1772,15 @@ var needs = (name2) => NEEDS[name2] ?? (name2.startsWith("league_") ? "leagues" 
 var PAGE = 200;
 var LEGACY = 2e3;
 var ROWS = `SELECT b.*, s.name AS senderName, r.name AS receiverName, x.state AS autoState, x.track, x.lock, x.final_at AS finalAt, ${KEPT} AS kept, (SELECT g.name FROM pairings p JOIN leagues g ON g.id = p.league WHERE p.bet = b.id) AS league, ${TURN} AS turn, (SELECT c.was FROM versions c WHERE c.bet = b.id ORDER BY c.n DESC LIMIT 1) AS was, (SELECT COUNT(*) FROM versions c WHERE c.bet = b.id) AS versions`;
-async function history(db, me, from, after, limit, now) {
+async function history(db, me, from, after, limit, now, old = false) {
   const r = (await db.prepare(`${ROWS} FROM (SELECT id FROM bets WHERE (sender = ?1 OR receiver = ?1) AND updated >= ?2 AND (updated, id) > (?3, ?4) ORDER BY updated, id LIMIT ?5) k JOIN bets b ON b.id = k.id JOIN users s ON s.id = b.sender JOIN users r ON r.id = b.receiver LEFT JOIN autos x ON x.bet = b.id ORDER BY b.updated, b.id`).bind(me.id, from, after?.at ?? -1, after?.id ?? "", limit + 1).all()).results;
   const rows = r.slice(0, limit);
   const end = rows.at(-1);
   const gate2 = await gateRows(db, rows, now);
-  return { bets: rows.map((b) => shown(b, gate2.get(b.id), now)), next: r.length > limit ? { at: end.updated, id: end.id } : null };
+  return { bets: rows.map((b) => shown(b, gate2.get(b.id), now, old)), next: r.length > limit ? { at: end.updated, id: end.id } : null };
 }
 var cursor = (v) => v === void 0 || v === null ? null : Number.isFinite(v.at) && typeof v.id === "string" && v.id.length <= 60 ? { at: v.at, id: v.id } : no(400, "That place in the list wasn't readable.");
-var shown = (b, g, now) => ({ id: b.id, sender: b.sender, receiver: b.receiver, senderName: b.senderName, receiverName: b.receiverName, side: b.side, state: b.state, rev: b.rev, created: b.created, updated: b.updated, terms: JSON.parse(b.terms), proposal: b.proposal && JSON.parse(b.proposal), result: b.result && JSON.parse(b.result), log: JSON.parse(b.log), ...gateView(g, b.track ? tracked(b) : null, now), ...b.league ? { league: b.league } : {}, ...b.versions ? { turn: b.turn, counter: { ...parse(b.was), n: b.versions } } : {} });
+var shown = (b, g, now, old) => ({ id: b.id, sender: b.sender, receiver: b.receiver, senderName: b.senderName, receiverName: b.receiverName, side: b.side, state: b.state, rev: b.rev, created: b.created, updated: b.updated, terms: JSON.parse(b.terms), proposal: b.proposal && JSON.parse(b.proposal), result: b.result && JSON.parse(b.result), log: JSON.parse(b.log), ...gateView(g, b.track ? tracked(b) : null, now, old), ...b.league ? { league: b.league } : {}, ...b.versions ? { turn: b.turn, counter: { ...parse(b.was), n: b.versions } } : {} });
 var tracked = (b) => {
   const t = parse(b.track);
   return t && { ...t, state: b.autoState, lock: b.lock, finalAt: b.finalAt };
@@ -1788,7 +1791,7 @@ async function everything(db, me, body, env) {
   const now = Date.now();
   const after = cursor(body.after);
   if (after) return { now, ...await history(db, me, from, after, PAGE, now) };
-  const page = await history(db, me, from, null, body.paged === true ? PAGE : LEGACY, now);
+  const page = await history(db, me, from, null, body.paged === true ? PAGE : LEGACY, now, body.paged !== true);
   const people2 = await db.prepare("SELECT u.id, u.name, l.state, l.asker FROM links l JOIN users u ON u.id = CASE WHEN l.a = ?1 THEN l.b ELSE l.a END WHERE l.a = ?1 OR l.b = ?1").bind(me.id).all();
   return {
     me: { id: me.id, name: me.name, invite: me.invite },

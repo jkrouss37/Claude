@@ -52,6 +52,15 @@ export function addRosters(games: FeedGame[], rosters: string, from: number): vo
   for (const g of games) if (g.week >= from) g.who = Object.fromEntries([...by.get(g.away) ?? [], ...by.get(g.home) ?? []].sort(([a], [b]) => (a < b ? -1 : 1)));
 }
 
+/**
+ * A game missing from the list closes offers on it, so a schedule that's only partly there must not be published.
+ * A full season is 272 games. A few can really be cancelled.
+ */
+export function checkSchedule(games: FeedGame[]): void {
+  const n = games.filter((g) => g.type === "REG").length;
+  if (n < 260) throw new Error(`The schedule only has ${n} of 272 games. Nothing was changed.`);
+}
+
 /** nflverse has no status column, so these come from the site's owner. See hosting/game-status.json. */
 export interface Mark { status: "postponed" | "suspended" | "cancelled"; kickoff?: string; source: string }
 const MARKS = ["postponed", "suspended", "cancelled"];
