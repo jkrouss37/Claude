@@ -1,6 +1,6 @@
-import { ruleFor, type ScoringRule } from "../domain/scoring.ts";
+import { PRESETS, ruleFor, type ScoringRule } from "../domain/scoring.ts";
 import { type Component, getStat } from "../domain/stats.ts";
-import { type AppState, isBench, projKey } from "../domain/types.ts";
+import { type AppState, isBench, projKey, type Roster } from "../domain/types.ts";
 import { type ModelInput, type PricePlayer } from "../engine/price.ts";
 import type { Estimate } from "../engine/simulate.ts";
 
@@ -15,6 +15,24 @@ export function pricePlayer(s: AppState, id: string): PricePlayer | null {
 }
 export const rosterPlayers = (s: AppState, rosterId: string | null, bench: boolean): PricePlayer[] =>
   (s.rosters.find((r) => r.id === rosterId)?.slots ?? []).filter((x) => bench || !isBench(x.slot)).map((x) => pricePlayer(s, x.playerId)).filter((p): p is PricePlayer => !!p);
+
+/**
+ * Projected fantasy points for this week under a roster's scoring, or null with no numbers yet.
+ * Someone out or on bye is worth 0. Threshold bonuses aren't counted, since an average can't say how often they hit.
+ */
+export function fantasyPoints(s: AppState, id: string, scoring: Roster["scoring"]): number | null {
+  const p = pricePlayer(s, id);
+  if (!p) return null;
+  if (p.status === "inactive" || p.status === "bye") return 0;
+  const w = (scoring === "custom" ? s.settings.customScoring : PRESETS[scoring]).weights;
+  const used = (Object.entries(p.comps) as [Component, Estimate][]).filter(([c]) => w[c] !== undefined);
+  return used.length ? used.reduce((n, [c, e]) => n + w[c]! * e.mean, 0) : null;
+}
+/** Most projected points first. Players without numbers go last, and ties keep their order. */
+export function byPoints<T extends { playerId: string }>(s: AppState, slots: readonly T[], scoring: Roster["scoring"]): T[] {
+  const pts = new Map(slots.map((x) => [x.playerId, fantasyPoints(s, x.playerId, scoring) ?? -Infinity]));
+  return [...slots].sort((a, b) => { const x = pts.get(a.playerId)!, y = pts.get(b.playerId)!; return x === y ? 0 : y - x; });
+}
 
 export const statRule = (s: AppState, statId: string): ScoringRule | null => ruleFor(getStat(statId), s.settings.customScoring);
 

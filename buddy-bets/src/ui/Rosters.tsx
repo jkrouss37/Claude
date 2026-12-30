@@ -8,6 +8,7 @@ import { parseDec, toNum } from "../engine/decimal.ts";
 import { type Finder, joinScan, matchRows, mergeScans, type Scan, scanText, type Teams } from "../domain/nfl.ts";
 import { heldNfl, loadNfl } from "../providers/nfl.ts";
 import { canRead, checkImage, readImage } from "../providers/ocr.ts";
+import { byPoints, fantasyPoints } from "../state/select.ts";
 import { say, update, useApp } from "../state/store.ts";
 import { Confirm, Dialog, Field, FileButton, fileSlug, Icon, Seg, TextOut, when } from "./bits.tsx";
 import { Empty, pendingAdd, SCORING, sessionStart, WeekPick } from "./Board.tsx";
@@ -217,16 +218,19 @@ function RosterDetail({ r, onBack }: { r: Roster; onBack: () => void }) {
     update((x) => ({ ...x, players: { ...x.players, [m.ids[0]]: m.players[0] }, rosters: x.rosters.map((y) => (y.id === r.id ? { ...y, slots: [...y.slots, m.slots[0]] } : y)) }));
     setN(""); setTm("");
   };
+  const total = (list: Roster["slots"]) => list.reduce((t, x) => t + (fantasyPoints(s, x.playerId, r.scoring) ?? 0), 0);
   return (
     <>
       <div className="title-row"><h1>{r.name}</h1><button type="button" className="textlink" onClick={onBack}>← All rosters</button></div>
       <div className="grid2"><Field label="Roster name">{(id) => <input id={id} value={r.name} maxLength={60} onChange={(e) => set({ name: e.target.value || " " })} />}</Field><Field label="Owner">{(id) => <input id={id} value={r.owner} maxLength={40} onChange={(e) => set({ owner: e.target.value || " " })} />}</Field><Field label="League">{(id) => <input id={id} value={r.league} maxLength={60} onChange={(e) => set({ league: e.target.value })} />}</Field><Field label="Scoring">{(id) => <select id={id} value={r.scoring} onChange={(e) => set({ scoring: e.target.value as Roster["scoring"] })}>{SCORING.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select>}</Field></div>
       <div className="title-row"><h2>Players</h2><WeekPick /></div>
-      {([["Starters", r.slots.filter((x) => !isBench(x.slot))], ["Bench", r.slots.filter((x) => isBench(x.slot))]] as const).map(([name, list]) => list.length > 0 && <section key={name}><h3 className="divider">{name} <small>{list.length}</small></h3><ul className="slots">{list.map((x) => {
+      <p className="hint">Sorted by projected fantasy points, {SCORING.find(([k]) => k === r.scoring)![1]}.{r.scoring === "custom" && s.settings.customScoring.bonuses.length > 0 && " Yardage bonuses aren't included."}</p>
+      {([["Starters", byPoints(s, r.slots.filter((x) => !isBench(x.slot)), r.scoring)], ["Bench", byPoints(s, r.slots.filter((x) => isBench(x.slot)), r.scoring)]] as const).map(([name, list]) => list.length > 0 && <section key={name}><h3 className="divider">{name} <small>{list.length}</small><span>{total(list).toFixed(1)} pts</span></h3><ul className="slots">{list.map((x) => {
         const p = s.players[x.playerId];
         const j = s.projections[projKey(x.playerId, s.season, s.week)];
         const c = Object.keys(j?.comps ?? {}).length;
-        return <li key={x.playerId} className={j && (j.status === "inactive" || j.status === "bye") ? "out" : ""}><select aria-label={`${p.name} slot`} value={x.slot} onChange={(e) => set({ slots: r.slots.map((y) => (y === x ? { ...y, slot: e.target.value } : y)) })}>{[...new Set([...SLOT_LIST, x.slot])].map((v) => <option key={v}>{v}</option>)}</select><span className="who"><b>{p.name}</b><small>{[p.position, p.team, j?.status && j.status !== "active" ? j.status : "", c ? (j?.origin === "stats" ? "from season stats" : `${c} projections`) : "no numbers yet"].filter(Boolean).join(", ")}</small></span>
+        const pts = fantasyPoints(s, x.playerId, r.scoring);
+        return <li key={x.playerId} className={j && (j.status === "inactive" || j.status === "bye") ? "out" : ""}><select aria-label={`${p.name} slot`} value={x.slot} onChange={(e) => set({ slots: r.slots.map((y) => (y === x ? { ...y, slot: e.target.value } : y)) })}>{[...new Set([...SLOT_LIST, x.slot])].map((v) => <option key={v}>{v}</option>)}</select><span className="who"><b>{p.name}</b><small>{[p.position, p.team, j?.status && j.status !== "active" ? j.status : "", c ? (j?.origin === "stats" ? "season stats" : "") : "no numbers yet"].filter(Boolean).join(", ")}</small></span><span className="fpts">{pts === null ? <span className="sr">No projected points</span> : <>{pts.toFixed(1)}<small> pts</small></>}</span>
           <button type="button" onClick={() => setEdit(p.id)} aria-label={`Projections for ${p.name}`}>Numbers</button><button type="button" className="round" aria-label={`Remove ${p.name}`} onClick={() => { set({ slots: r.slots.filter((y) => y !== x) }); say(`${p.name} removed`); }}><Icon name="close" /></button></li>;
       })}</ul></section>)}
       <section className="finish"><h2>Add a player</h2><div className="edit-rows single"><input aria-label="New player name" placeholder="Player name" value={n} maxLength={60} onChange={(e) => setN(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") addOne(); }} /><select aria-label="New player position" value={pos} onChange={(e) => setPos(e.target.value as Position)}>{POSITIONS.map((p) => <option key={p}>{p}</option>)}</select><input aria-label="New player team" className="tm" placeholder="Team" value={tm} maxLength={5} onChange={(e) => setTm(e.target.value.toUpperCase())} /><button type="button" className="go" onClick={addOne}>Add</button></div></section>

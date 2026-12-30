@@ -12,7 +12,7 @@ import { emptyState, type FinalLine, projKey } from "../src/domain/types.ts";
 import { dec, decStr } from "../src/engine/decimal.ts";
 import { buildModel, priceLine } from "../src/engine/price.ts";
 import { guard, mockProjections, ProviderError } from "../src/providers/index.ts";
-import { rosterPlayers } from "../src/state/select.ts";
+import { byPoints, fantasyPoints, rosterPlayers } from "../src/state/select.ts";
 import { good, input, pl } from "./helpers.ts";
 
 const who = (id: string, position: "QB" | "WR" | "RB" = "WR") => ({ id, name: `Player ${id}`, position, team: "NVA", projected: 50 });
@@ -20,6 +20,22 @@ const base: NewChallenge = { season: 2026, week: 17, statId: "recYds", scoring: 
 const yds = (a: string, b: string): Record<string, FinalLine> => ({ a: { comps: { recYds: a }, total: null }, b: { comps: { recYds: b }, total: null } });
 const accepted = (m: Partial<NewChallenge> = {}) => accept(open(createChallenge({ ...base, ...m })));
 class Mem { m = new Map<string, string>(); full = false; getItem(k: string) { return this.m.get(k) ?? null; } setItem(k: string, v: string) { if (this.full) throw new Error("quota"); this.m.set(k, v); } removeItem(k: string) { this.m.delete(k); } }
+
+describe("roster order", () => {
+  test("most projected fantasy points first, by the roster's scoring, with missing numbers last", () => {
+    const s = withDemo(emptyState());
+    const r = s.rosters[0];
+    const key = (i: number) => projKey(r.slots[i].playerId, s.season, s.week);
+    const put = (i: number, comps: Record<string, number>, status: "active" | "bye" = "active") => { s.projections[key(i)] = { ...s.projections[key(i)], status, comps: Object.fromEntries(Object.entries(comps).map(([c, mean]) => [c, { mean, sd: 1, sdAssumed: false }])) }; };
+    put(0, { recYds: 100, rec: 2 }); put(1, { recYds: 50, rec: 9 }); put(2, { recYds: 200 }, "bye"); put(3, {}); put(4, { fumLost: 1 });
+    const list = r.slots.slice(0, 5);
+    const order = (k: "ppr" | "standard") => byPoints(s, list, k).map((x) => list.indexOf(x));
+    assert.deepEqual(order("ppr"), [1, 0, 2, 4, 3]);
+    assert.deepEqual(order("standard"), [0, 1, 2, 4, 3]);
+    assert.equal(fantasyPoints(s, list[0].playerId, "ppr"), 12); assert.equal(fantasyPoints(s, list[3].playerId, "ppr"), null);
+    assert.deepEqual(list, r.slots.slice(0, 5), "saved order is untouched");
+  });
+});
 
 describe("scoring", () => {
   test("PPR presets and exact totals", () => {

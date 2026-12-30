@@ -126,6 +126,15 @@ const audit = () => {
   return [...new Set(out)];
 };
 const shot = (n) => path.join(root, "tests/fixtures/shots", n);
+await check("rosters list players by projected fantasy points", async () => {
+  const p = await fresh(); await demo(p); await p.goto(`${URL_}#rosters`); await btn(p, "Edit Red Zone").click(); await p.locator(".fpts").first().waitFor();
+  const lists = () => p.evaluate(() => [...document.querySelectorAll(".slots")].map((u) => [...u.querySelectorAll(".fpts")].map((x) => parseFloat(x.textContent))));
+  for (const l of await lists()) { assert.ok(l.length); assert.deepEqual(l, [...l].sort((a, b) => b - a)); }
+  assert.deepEqual(await p.evaluate(audit), []); await snap(p, "phone-roster.png");
+  for (const width of [320, 1280]) { await p.setViewportSize({ width, height: 860 }); assert.deepEqual(await p.evaluate(audit), []); } await snap(p, "desktop-roster.png");
+  const last = await p.locator(".slots").first().locator("li b").last().innerText(); await btn(p, `Projections for ${last}`).click(); await p.getByLabel("Receiving yards projection").fill("900"); await btn(p, /^Save/).click(); await p.waitForFunction((n) => document.querySelector(".slots li b").textContent === n, last);
+});
+
 await check("one matchup screenshot fills both real rosters and suggests bets", async () => {
   const p = await fresh();
   const asked = []; p.on("request", (r) => asked.push(r.url()));
@@ -279,7 +288,7 @@ await check("typed names are corrected, typed numbers are kept, missing players 
   const p = await fresh(); await btn(p, "Add your roster").first().click(); await btn(p, "Paste").click(); await p.waitForTimeout(1200);
   await p.getByLabel("Roster text").fill("WR Justin Jeferson MIN\nQB Testy McPass BUF"); await btn(p, "Check players").click();
   assert.equal(await p.getByLabel("Player 1 name").inputValue(), "Justin Jefferson"); await p.getByText("Read as “Justin Jeferson”").waitFor(); await p.getByText("Not found among 2026 players").waitFor();
-  await btn(p, "Save roster").click(); await p.getByText("1 of 2 for week 17").waitFor(); await btn(p, "Edit My team").click(); await p.getByText("from season stats").waitFor();
+  await btn(p, "Save roster").click(); await p.getByText("1 of 2 for week 17").waitFor(); await btn(p, "Edit My team").click(); await p.getByText("season stats").waitFor();
   await btn(p, "Projections for Justin Jefferson").click(); await p.getByLabel("Receiving yards projection").fill("99"); await btn(p, "Save", true).click(); await p.waitForTimeout(500); await p.reload(); await btn(p, "Edit My team").click(); await p.waitForTimeout(800); await btn(p, "Projections for Justin Jefferson").click(); assert.equal(await p.getByLabel("Receiving yards projection").inputValue(), "99");
 });
 

@@ -3,7 +3,7 @@ import { type Category, getStat, type StatDefinition, STATS } from "../domain/st
 import { type AppState, emptyBuilder, isBench } from "../domain/types.ts";
 import { dec, decStr, neg, parseDec, toNum } from "../engine/decimal.ts";
 import { type LineQuote, MAX_PER_SIDE, type Model } from "../engine/price.ts";
-import { ownerOf, pricePlayer } from "../state/select.ts";
+import { byPoints, ownerOf, pricePlayer } from "../state/select.ts";
 import { update, useApp } from "../state/store.ts";
 import { Dialog, Face, go, Icon, Seg } from "./bits.tsx";
 import { RecipientBar } from "./Buddies.tsx";
@@ -88,6 +88,8 @@ function Picker({ s, which, stat, onClose }: { s: AppState; which: "sideA" | "si
   const r = s.rosters.find((x) => x.id === rid);
   const f = find.trim().toLowerCase();
   const slots = (f ? [...new Map(s.rosters.flatMap((x) => x.slots).map((x) => [x.playerId, x])).values()] : r?.slots ?? []).filter((x) => !f || s.players[x.playerId]?.name.toLowerCase().includes(f));
+  const order = r?.scoring ?? "ppr";
+  const sorted = byPoints(s, slots, order);
   const why = (id: string): string | null => {
     const p = pricePlayer(s, id)!;
     if (other.includes(id)) return "On the other side";
@@ -101,7 +103,7 @@ function Picker({ s, which, stat, onClose }: { s: AppState; which: "sideA" | "si
       {!s.rosters.length ? <><p>Add a roster first, then pick from it here.</p><button type="button" className="go" onClick={() => { onClose(); go("rosters"); }}>Go to rosters</button></> : <>
         <Seg label="Roster" value={rid} options={s.rosters.map((x) => [x.id, x.name] as const)} onPick={setRid} />
         <label className="search"><span className="sr">Search every roster</span><input type="search" value={find} placeholder="Search every roster" onChange={(e) => setFind(e.target.value)} /></label>
-        <ul className="picklist">{slots.map((x) => {
+        <ul className="picklist">{sorted.map((x) => {
           const p = pricePlayer(s, x.playerId);
           if (!p) return null;
           const no = why(p.id);
