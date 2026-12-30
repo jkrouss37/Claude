@@ -1,6 +1,8 @@
 # Roadmap and Phase 2 report
 
-December 30, 2026. **Released that morning with Jordan's approval.** Site commit `bc0887a`, Worker version `abbd8a27`, both migrations applied. On: `sharing, sleeper, leagues, counter, funnel`. Off: `scoring` and `push`.
+December 30, 2026. **Released that morning with Jordan's approval.** Site commit `bc0887a`, Worker version `abbd8a27`, both migrations applied. On: `sharing, sleeper, leagues, counter, funnel`. Off: `push`.
+
+**Automatic results went on later that morning,** also with Jordan's approval: Worker version `8744d6f7`, a five-minute timer, and the `Buddy Bets stats` GitHub Actions timer on `main`. The exact server file that was uploaded is `release/worker.js`. To turn them off, take `scoring` out of `FLAGS`.
 
 To go back: set `SITE` to `eb04b60` and empty `FLAGS`, or roll the Worker back to version `7a2e087a`. Database restore point before the change: `00000006-00000000-00005151-0dfc3413e771a2dbc754d51e98274e07`.
 

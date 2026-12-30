@@ -1,6 +1,6 @@
 # Before and after release
 
-The first release went out on December 30, 2026. Still to do: automatic results, alerts, iPhone checks and the pilot.
+The first release went out on December 30, 2026. Automatic results followed the same day. Still to do: alerts, iPhone checks and the pilot.
 
 ## Before
 
