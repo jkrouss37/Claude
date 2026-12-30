@@ -2,10 +2,11 @@
 // The server decides who may do what and when. Apps check every challenge's contents themselves.
 import { counter, TURN, turnOf } from "./counter.js";
 import { event, inboxCalls, inboxNews } from "./events.js";
-import { autoRows, byHand, ingest, ledgerRow, planAuto, sign, work } from "./grade.js";
+import { autoRows, byHand, ingest, ledgerRow, offerOf, planAuto, sign, termsOf, work } from "./grade.js";
+import { gate, gateOffer, LOCK } from "./kickoff.js";
 import { forgetMember, leagueCalls, leagueList, openLeagueCalls, pairingFor } from "./leagues.js";
 import { count, DAY, Fail, no, packed, pair, parse, plain, random, sha, tally, text } from "./lib.js";
-import { pull } from "./pull.js";
+import { health, pull } from "./pull.js";
 import { deliver, publicKey, pushCalls } from "./push.js";
 import { cutShares, shareCalls, shareNews } from "./shares.js";
 import { sleeper } from "./sleeper.js";
@@ -45,18 +46,39 @@ export const FEATURES = ["sharing", "scoring", "push", "sleeper", "leagues", "co
 const OFF = { flags: new Set(), fetch: (...a) => fetch(...a) };
 const NEEDS = { share_set: "sharing", share_stop: "sharing", team_publish: "sharing", team_mine: "sharing", team_ask: "sharing", team_ignore: "sharing", push_on: "push", push_off: "push", counter: "counter", passed: "funnel" };
 const needs = (name) => NEEDS[name] ?? (name.startsWith("league_") ? "leagues" : name === "sleeper" ? "sleeper" : null);
+/** One screenful of history. The whole of it arrives over as many of these as it takes. */
+export const PAGE = 200;
+/** Apps from before paging ask once and expect everything, so they get far more than anyone has. */
+const LEGACY = 2000;
+const ROWS = `SELECT b.*, s.name AS senderName, r.name AS receiverName, x.state AS autoState, x.track, x.lock, x.final_at AS finalAt, ${LOCK} AS closes, (SELECT g.name FROM pairings p JOIN leagues g ON g.id = p.league WHERE p.bet = b.id) AS league, ${TURN} AS turn, (SELECT c.was FROM versions c WHERE c.bet = b.id ORDER BY c.n DESC LIMIT 1) AS was, (SELECT COUNT(*) FROM versions c WHERE c.bet = b.id) AS versions`;
+/**
+ * Oldest change first, ties broken by id. A challenge that changes while someone is paging moves
+ * ahead of them and is met again later, so none can be skipped.
+ */
+async function history(db, me, from, after, limit) {
+  const r = (await db.prepare(`${ROWS} FROM (SELECT id FROM bets WHERE (sender = ?1 OR receiver = ?1) AND updated >= ?2 AND (updated, id) > (?3, ?4) ORDER BY updated, id LIMIT ?5) k JOIN bets b ON b.id = k.id JOIN users s ON s.id = b.sender JOIN users r ON r.id = b.receiver LEFT JOIN autos x ON x.bet = b.id ORDER BY b.updated, b.id`).bind(me.id, from, after?.at ?? -1, after?.id ?? "", limit + 1).all()).results;
+  const rows = r.slice(0, limit);
+  const end = rows.at(-1);
+  return { bets: rows.map(shown), next: r.length > limit ? { at: end.updated, id: end.id } : null };
+}
+const cursor = (v) => (v === undefined || v === null ? null : Number.isFinite(v.at) && typeof v.id === "string" && v.id.length <= 60 ? { at: v.at, id: v.id } : no(400, "That place in the list wasn't readable."));
+const shown = (b) => ({ id: b.id, sender: b.sender, receiver: b.receiver, senderName: b.senderName, receiverName: b.receiverName, side: b.side, state: b.state, rev: b.rev, created: b.created, updated: b.updated, terms: JSON.parse(b.terms), proposal: b.proposal && JSON.parse(b.proposal), result: b.result && JSON.parse(b.result), log: JSON.parse(b.log), ...(b.track ? { track: tracked(b) } : {}), ...(b.state === "sent" && b.closes ? { closes: b.closes } : {}), ...(b.league ? { league: b.league } : {}), ...(b.versions ? { turn: b.turn, counter: { ...parse(b.was), n: b.versions } } : {}) });
 const tracked = (b) => { const t = parse(b.track); return t && { ...t, state: b.autoState, lock: b.lock, finalAt: b.finalAt }; };
 
 async function everything(db, me, body, env) {
   const since = body.since;
   const from = Number.isFinite(since) ? since : 0;
+  const now = Date.now();
+  const after = cursor(body.after);
+  // Later pages are challenges only. Everything else came with the first.
+  if (after) return { now, ...(await history(db, me, from, after, PAGE)) };
+  const page = await history(db, me, from, null, body.paged === true ? PAGE : LEGACY);
   const people = await db.prepare("SELECT u.id, u.name, l.state, l.asker FROM links l JOIN users u ON u.id = CASE WHEN l.a = ?1 THEN l.b ELSE l.a END WHERE l.a = ?1 OR l.b = ?1").bind(me.id).all();
-  const bets = await db.prepare(`SELECT b.*, s.name AS senderName, r.name AS receiverName, x.state AS autoState, x.track, x.lock, x.final_at AS finalAt, (SELECT g.name FROM pairings p JOIN leagues g ON g.id = p.league WHERE p.bet = b.id) AS league, ${TURN} AS turn, (SELECT c.was FROM versions c WHERE c.bet = b.id ORDER BY c.n DESC LIMIT 1) AS was, (SELECT COUNT(*) FROM versions c WHERE c.bet = b.id) AS versions FROM bets b JOIN users s ON s.id = b.sender JOIN users r ON r.id = b.receiver LEFT JOIN autos x ON x.bet = b.id WHERE (b.sender = ?1 OR b.receiver = ?1) AND b.updated >= ?2 ORDER BY b.updated DESC LIMIT 500`).bind(me.id, from).all();
   return {
-    me: { id: me.id, name: me.name, invite: me.invite }, now: Date.now(),
+    me: { id: me.id, name: me.name, invite: me.invite }, now,
     buddies: people.results.filter((p) => p.state === "linked").map((p) => ({ id: p.id, name: p.name })),
     asks: people.results.filter((p) => p.state === "asked").map((p) => ({ id: p.id, name: p.name, mine: p.asker === me.id })),
-    bets: bets.results.map((b) => ({ id: b.id, sender: b.sender, receiver: b.receiver, senderName: b.senderName, receiverName: b.receiverName, side: b.side, state: b.state, rev: b.rev, created: b.created, updated: b.updated, terms: JSON.parse(b.terms), proposal: b.proposal && JSON.parse(b.proposal), result: b.result && JSON.parse(b.result), log: JSON.parse(b.log), ...(b.track ? { track: tracked(b) } : {}), ...(b.league ? { league: b.league } : {}), ...(b.versions ? { turn: b.turn, counter: { ...parse(b.was), n: b.versions } } : {}) })),
+    bets: page.bets, ...(page.next ? { next: page.next } : {}),
     ...(env.flags.size ? { features: [...env.flags], ...(env.vapid ? { pushKey: publicKey(env.vapid) } : {}), ...(await inboxNews(db, me.id)) } : {}),
     ...(env.flags.has("sharing") ? await shareNews(db, me.id, body.have) : {}),
     ...(env.flags.has("leagues") ? { leagues: await leagueList(db, me.id) } : {}),
@@ -107,6 +129,7 @@ const open = {
     return { id: u.id, name: u.name, token: await session(db, u.id) };
   },
   async peek(db, body) { return { name: (await byInvite(db, body.code)).name }; },
+  health: (db, _body, _req, env) => health(db, env),
   ...openLeagueCalls,
 };
 
@@ -156,9 +179,14 @@ const signedIn = {
     if (!match && (await db.prepare("SELECT state FROM links WHERE a = ?1 AND b = ?2").bind(a, b).first())?.state !== "linked") no(403, "You need to be buddies first.");
     if (body.side !== "A" && body.side !== "B") no(400, "Choose your side.");
     const terms = packed(body.terms, 24000, "The challenge");
+    const c = termsOf({ id: "new", terms, created: t, updated: t }) ?? no(400, "That challenge isn't complete, so it can't be sent.");
+    if (c.demo && match) no(400, "Sample players can't be used in a league.");
+    const mapped = body.auto?.v === 1 && typeof body.auto.players === "object" ? body.auto.players : null;
+    const g = await gate(db, c, mapped, t);
+    if (g.why) no(409, g.why);
     await count(db, `send|${me.id}`, LIMITS.sendsPerDay, "That's enough challenges for today.");
     if ((await db.prepare("SELECT COUNT(*) AS n FROM bets WHERE sender = ?1 AND state IN ('sent', 'accepted')").bind(me.id).first()).n >= LIMITS.open) no(409, "Settle some challenges before you send more.");
-    const plan = await planAuto(db, env, body.terms, body.auto, t);
+    const plan = await planAuto(db, env, c, body.auto, t);
     const id = random(16);
     const log = JSON.stringify([{ at: t, by: me.name, type: "sent" }]);
     const made = `EXISTS (SELECT 1 FROM bets WHERE id = ?1)`;
@@ -169,6 +197,8 @@ const signedIn = {
         ...(match ? [db.prepare(`UPDATE pairings SET bet = ?1 WHERE id = ?2 AND ${made}`).bind(id, match.id)] : []),
         ...(mid ? [db.prepare(`INSERT INTO mids (user, mid, bet, at) SELECT ?2, ?3, ?1, ?4 WHERE ${made}`).bind(id, me.id, mid, t)] : []),
         ...(plan.auto ? autoRows(db, id, plan, t, made) : []),
+        // Kept for offers settled by hand too, so both people see when this one closes.
+        ...(g.ids.length ? [db.prepare(`INSERT OR IGNORE INTO auto_games (game, bet) SELECT value, ?1 FROM json_each(?2) WHERE ${made}`).bind(id, JSON.stringify(g.ids))] : []),
         ...(env.flags.size ? [event(db, id, 1, log, to, "sent", `${me.name} sent you a challenge.`)] : []),
       ]);
       if (!r[0].meta.changes) no(409, "There's already a challenge for this league matchup.");
@@ -188,14 +218,19 @@ const signedIn = {
     const bet = await db.prepare("SELECT * FROM bets WHERE id = ?1").bind(text(body.id, 40, "The challenge")).first();
     if (!bet || (bet.sender !== me.id && bet.receiver !== me.id)) no(404, "That challenge isn't here.");
     if (bet.rev !== body.rev) no(409, "Your buddy just changed this. Take another look.");
-    const data = body.data === undefined ? undefined : JSON.parse(packed(body.data, 6000, "The result"));
+    let data = body.data === undefined ? undefined : JSON.parse(packed(body.data, 6000, "The result"));
     const t = Date.now();
     const auto = await db.prepare("SELECT lock FROM autos WHERE bet = ?1").bind(bet.id).first();
     if (body.action === "accept") {
-      if (auto && t >= auto.lock) no(409, "These games have started, so this offer has closed.");
+      const c = termsOf(bet) ?? no(409, "This offer can't be read, so it can't be accepted. Ask for a new one.");
+      const g = await gateOffer(db, c, bet.id, t);
+      if (g.why) no(409, g.why);
       const round = await db.prepare("SELECT r.lock FROM pairings p JOIN rounds r ON r.league = p.league AND r.season = p.season AND r.week = p.week WHERE p.bet = ?1").bind(bet.id).first();
       if (round && t >= round.lock) no(409, "This week's league matchups have locked.");
     }
+    // Checked when it's entered and again when it's agreed, always against the terms both people accepted.
+    if (body.action === "propose") data = offerOf(termsOf(bet), data) ?? no(400, "Those final stats aren't complete. Enter every number for every player.");
+    if (body.action === "confirm") { const p = parse(bet.proposal); if (p && !offerOf(termsOf(bet), p)) no(409, "Those final stats aren't complete, so they can't be confirmed. Turn them down and enter them again."); }
     const turn = bet.state === "sent" ? await turnOf(db, bet.id) : bet.receiver;
     const was = { ...bet, turn, proposal: bet.proposal && JSON.parse(bet.proposal), result: bet.result && JSON.parse(bet.result) };
     const now = { ...was, ...step(was, me.id, body.action, data, !!auto) };
@@ -209,7 +244,7 @@ const signedIn = {
     const r = await db.batch([
       db.prepare("UPDATE bets SET state = ?1, proposal = ?2, result = ?3, log = ?4, rev = rev + 1, updated = ?5 WHERE id = ?6 AND rev = ?7").bind(now.state, now.proposal && JSON.stringify(now.proposal), now.result && JSON.stringify(now.result), log, t, bet.id, bet.rev),
       ...(confirmed ? [ledgerRow(db, byHand(bet, t, was.proposal), rev, log)] : []),
-      ...(confirmed && auto ? [db.prepare("UPDATE autos SET due = 1 WHERE bet = ?1").bind(bet.id)] : []),
+      ...(confirmed && auto ? [db.prepare("UPDATE autos SET due = 1, seq = seq + 1 WHERE bet = ?1 AND EXISTS (SELECT 1 FROM bets WHERE id = ?1 AND rev = ?2 AND log = ?3)").bind(bet.id, rev, log)] : []),
       ...(env.flags.size && body.action === "accept" ? [event(db, bet.id, rev, log, other, "accepted", `${me.name} accepted your challenge.`)] : []),
       ...(env.flags.size && confirmed ? [me.id, other].map((u) => event(db, bet.id, rev, log, u, said[0], said[1])) : []),
     ]);
@@ -244,9 +279,12 @@ const signedIn = {
 /** Background work: grade what's waiting, then send alerts. Called after changes and on a timer. */
 export async function tick(db, env, now = Date.now(), timer = true) {
   // New stats take a turn to themselves, to stay inside the free plan's 50 queries.
+  const from = Date.now();
   const read = timer ? await pull(db, env, now).catch(() => 0) : 0;
-  const g = await work(db, env, now, read ? 2 : 4);
-  if (!read) await deliver(db, env, now);
+  // Reading can take a while. Changes carry the time they happen, or a phone that just synced would miss them.
+  const later = now + (Date.now() - from);
+  const g = await work(db, env, later, read ? 2 : 4);
+  if (!read) await deliver(db, env, later);
   return g;
 }
 /**
@@ -283,7 +321,7 @@ export async function api(req, db, name, env = OFF) {
     if (typeof body !== "object" || body === null) no(400, "That request wasn't readable.");
     const need = needs(name);
     if (need && !env.flags.has(need)) no(404, "Not found.");
-    if (Object.hasOwn(open, name)) return reply(200, await open[name](db, body, req));
+    if (Object.hasOwn(open, name)) return reply(200, await open[name](db, body, req, env));
     if (!Object.hasOwn(signedIn, name)) no(404, "Not found.");
     const token = /^Bearer ([a-z0-9]{40})$/.exec(req.headers.get("authorization") ?? "")?.[1];
     const hash = token ? await sha(token) : "";

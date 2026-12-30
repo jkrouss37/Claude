@@ -145,7 +145,7 @@ describe("automatic results", () => {
     let n = 0; const db = x.s.db as unknown as Record<string, any>; const prepare = db.prepare.bind(db); const batch = db.batch.bind(db); let most = 0;
     const wrap = (q: any): any => new Proxy(q, { get: (t, k) => (k === "bind" ? (...a: unknown[]) => wrap(t.bind(...a)) : k === "raw!" ? t : ["run", "all", "first"].includes(String(k)) ? (...a: unknown[]) => { n++; return t[k](...a); } : typeof t[k] === "function" ? t[k].bind(t) : t[k]) });
     db.prepare = (q: string) => wrap(prepare(q)); db.batch = (qs: any[]) => { n += qs.length; return batch(qs.map((q) => q["raw!"] ?? q)); };
-    for (let i = 0; i < 6; i++) { n = 0; await x.s.tick(); most = Math.max(most, n); }
+    for (let i = 1; i < 7; i++) { n = 0; await x.s.tick(Date.now() + i * 5 * 60e3); most = Math.max(most, n); }
     db.prepare = prepare; db.batch = batch; assert.ok(most <= 50, `${most} queries`);
     let v = await view(x.a, x.id); assert.equal(v.result!.outcome, "A"); assert.equal(v.remote!.track!.state, "provisional"); assert.equal((await news(x.a)).inbox.filter((i) => i.kind === "completed").length, 1);
     const before = reads; await x.s.tick(); assert.equal(reads - before, 1, "nothing new means one small read");
@@ -188,7 +188,7 @@ describe("automatic results", () => {
   });
   test("late acceptance is refused by the server's clock; unanswered offers never settle", async () => {
     const x = await start(); const real = Date.now;
-    try { Date.now = () => kick + 1; assert.match((await x.b.ask("act", { id: x.id, rev: 1, action: "accept" })).body.error, /games have started/); } finally { Date.now = real; }
+    try { Date.now = () => kick + 1; assert.match((await x.b.ask("act", { id: x.id, rev: 1, action: "accept" })).body.error, /game has already started/); } finally { Date.now = real; }
     await soon(); await x.s.feed(done(G1, [[a1, { recYds: 62 }], [b1, { recYds: 96 }]])); assert.equal((await x.bet()).state, "sent"); assert.equal((await x.a.ok("ledger", { id: x.id })).entries.length, 0);
   });
   test("a result people agreed on isn't replaced; a late change needs both", async () => {

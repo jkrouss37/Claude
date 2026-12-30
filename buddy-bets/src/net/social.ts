@@ -1,5 +1,5 @@
 import { useEffect, useSyncExternalStore } from "react";
-import { type Bet, fromBet, mergeBets, toTerms } from "../domain/remote.ts";
+import { type Bet, dropMissing, fromBet, mergeBets, toTerms } from "../domain/remote.ts";
 import { autoFor, exactPlayer } from "../domain/nfl.ts";
 import type { Position } from "../domain/stats.ts";
 import { type AppState, type Challenge, isBench, type Roster } from "../domain/types.ts";
@@ -53,6 +53,8 @@ const NEW = { features: [] as string[], pushKey: null, shares: [] as MyShare[], 
 let social: Social = { me: readAccount(), invite: "", buddies: readAccount() ? seen() : [], asks: [], ready: false, problem: "", joining: tab.get(JOIN), offline: false, recipient: null, returnTo: null, ...NEW, joiningLeague: tab.get(LEAGUE) };
 export const currentSocial = (): Social => social;
 let since = 0;
+/** A list that took more than one page and isn't finished. A failed page picks up from here next time. */
+let paging: { me: string; full: boolean; from: number; mark: number; after: Cursor; seen: Set<string> } | null = null;
 /** Challenges the server confirmed it has, by when they were first made. */
 const sent = new Map<string, string>();
 /** Sends that may or may not have arrived. */
@@ -79,7 +81,7 @@ async function call<T>(name: string, body: object = {}): Promise<T> {
 function signIn(a: Account): void {
   const me = { id: a.id, name: a.name, token: a.token };
   try { localStorage.setItem(KEY, JSON.stringify(me)); } catch { /* works until the page closes */ }
-  since = 0;
+  since = 0; paging = null;
   set({ me, problem: "", ready: false });
   update((s) => (s.settings.name === "You" ? { ...s, settings: { ...s.settings, name: a.name } } : s));
 }
@@ -87,13 +89,15 @@ function signIn(a: Account): void {
 export function forget(): void {
   void import("./push.ts").then((p) => p.dropPush());
   try { localStorage.removeItem(KEY); localStorage.removeItem(SEEN); localStorage.removeItem(PUB); } catch { /* nothing stored */ }
-  since = 0;
+  since = 0; paging = null;
   sent.clear();
   set({ me: null, invite: "", buddies: [], asks: [], ready: false, recipient: null, ...NEW });
   if (getState().challenges.some((c) => c.remote)) update((s) => ({ ...s, challenges: s.challenges.filter((c) => !c.remote) }));
 }
 
-interface SyncReply { me: { id: string; name: string; invite: string }; now: number; buddies: Person[]; asks: Social["asks"]; bets: Bet[]; features?: string[]; pushKey?: string; shares?: MyShare[]; shared?: (SharedTeam & { same?: boolean })[]; wants?: Social["wants"]; inbox?: InboxItem[]; unread?: number; prefs?: Prefs; leagues?: LeagueRef[] }
+interface Cursor { at: number; id: string }
+interface Page { now: number; bets: Bet[]; next?: Cursor | null }
+interface SyncReply extends Page { me: { id: string; name: string; invite: string }; now: number; buddies: Person[]; asks: Social["asks"]; bets: Bet[]; features?: string[]; pushKey?: string; shares?: MyShare[]; shared?: (SharedTeam & { same?: boolean })[]; wants?: Social["wants"]; inbox?: InboxItem[]; unread?: number; prefs?: Prefs; leagues?: LeagueRef[] }
 /** The server's list is the whole truth: a team missing from it is gone from here too. */
 function arrivals(r: SyncReply): Partial<Social> {
   const before = new Map(social.shared.map((t) => [t.key, t]));
@@ -113,23 +117,44 @@ export function sync(): Promise<void> {
   if (!social.me) return Promise.resolve();
   running ??= (async () => {
     try {
-      const full = since === 0;
       const mine = social.me!.id;
-      const r = await call<SyncReply>("sync", { since, have: Object.fromEntries(social.shared.map((t) => [t.key, t.stamp])) });
-      if (social.me?.id !== mine) return;
-      const got = r.bets.map((b) => fromBet(b, mine)).filter((c): c is Challenge => !!c);
-      for (const b of r.bets) { const made = (b.terms as { createdAt?: unknown } | null)?.createdAt; if (b.sender === mine && typeof made === "string") sent.set(made, `net-${b.id}`); }
-      // Overlap a little, so nothing saved in the same instant is missed.
-      since = r.now - 5000;
-      if (got.length || full) {
+      const take = (bets: Bet[]) => {
+        for (const b of bets) { const made = (b.terms as { createdAt?: unknown } | null)?.createdAt; if (b.sender === mine && typeof made === "string") sent.set(made, `net-${b.id}`); }
+        const got = bets.map((b) => fromBet(b, mine)).filter((c): c is Challenge => !!c);
+        if (!got.length) return;
         const before = getState().challenges;
-        const next = mergeBets(before, got, full);
-        if (JSON.stringify(next) !== JSON.stringify(before)) update((s) => ({ ...s, challenges: mergeBets(s.challenges, got, full) }));
+        // Pages only ever add or update. Nothing is removed until the whole list is in.
+        if (JSON.stringify(mergeBets(before, got, false)) !== JSON.stringify(before)) update((s) => ({ ...s, challenges: mergeBets(s.challenges, got, false) }));
+      };
+      const finish = (p: { full: boolean; mark: number; seen: Set<string> }) => {
+        if (p.full) update((s) => { const cs = dropMissing(s.challenges, p.seen); return cs === s.challenges ? s : { ...s, challenges: cs }; });
+        since = p.mark;
+      };
+      const rest = async (): Promise<void> => {
+        while (paging) {
+          const p: Page = await call<Page>("sync", { since: paging.from, after: paging.after });
+          if (social.me?.id !== mine || !paging) return;
+          take(p.bets);
+          for (const b of p.bets) paging.seen.add(b.id);
+          if (p.next) paging.after = p.next; else { finish(paging); paging = null; }
+        }
+      };
+      if (paging && paging.me !== mine) paging = null;
+      const full = since === 0;
+      const r = await call<SyncReply>("sync", { since, paged: true, have: Object.fromEntries(social.shared.map((t) => [t.key, t.stamp])) });
+      if (social.me?.id !== mine) return;
+      take(r.bets);
+      // The place to start next time only moves once every page is in, and overlaps a little so nothing saved in the same instant is missed.
+      // Unfinished from last time? Carry on from there: whatever changed since is still ahead of it in the list.
+      if (!paging) {
+        const p = { me: mine, full, from: since, mark: r.now - 5000, seen: new Set(r.bets.map((b) => b.id)) };
+        if (r.next) paging = { ...p, after: r.next }; else finish(p);
       }
       const buddies = r.buddies.sort((a, b) => a.name.localeCompare(b.name));
       try { localStorage.setItem(SEEN, JSON.stringify(buddies)); } catch { /* shown fresh next time instead */ }
       set({ invite: r.me.invite, buddies, asks: r.asks, ready: true, problem: "", recipient: buddies.some((b) => b.id === social.recipient) ? social.recipient : null, ...arrivals(r) });
       void publishTeams();
+      await rest();
     } finally { running = null; }
   })();
   return running;

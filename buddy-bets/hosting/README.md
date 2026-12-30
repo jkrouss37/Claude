@@ -40,6 +40,21 @@ GitHub can switch off timers in a public repository after 60 days without activi
 
 The older way still works too: `INGEST_SECRET` and `SITE_URL` send signed results straight to the Worker.
 
+## Releasing the audit fixes (BB-AUDIT-01 to 05)
+
+Not released yet. In order:
+
+1. Note the live Worker version and the D1 Time Travel bookmark.
+2. Run `migrations/003_integrity.sql` once. It adds two columns to `autos` and marks results that are already final. The Worker that's live keeps working after it.
+3. Upload the new Worker with the same settings and the same `SITE`. Phones still on the old app keep working.
+4. Run the `UPDATE` at the end of `003_integrity.sql` again, for anything that became final between steps 2 and 3.
+5. Point `SITE` at the new build. `POST /api/health` should answer `"ok": true`.
+6. Replace the workflow on `main` with `docs/stats-job.example.yml`, which adds the alarm.
+
+To go back: roll the Worker back and set `SITE` to the old commit. Leave the two columns; the old Worker ignores them. If you later go forward again, repeat step 4.
+
+Anything recorded before the fix without a usable score (`SELECT bet FROM ledger WHERE outcome = 'unknown'`) shows as accepted and still needing a result. Both people can enter it again. Nothing is filled in for them.
+
 ## Going back
 
 - **One part misbehaves:** take it out of `FLAGS`. Saved data stays.
@@ -54,6 +69,7 @@ Old copies of the app keep working with the new Worker, and the new app hides an
 
 Signed calls (see `post` in `scripts/ingest.ts`):
 
+- `health`: open to anyone, with game ids and times only. Says whether stats are loading, which files are failing and since when, and what's waiting. The stats job checks it and fails if something is stuck, which emails the repository owner.
 - `counts`: totals per day, how many challenges wait for stats, when stats last arrived. Nothing about who.
 - `grade`: works through waiting results now.
 - `forecasts`: saved chances next to what happened, with no people, players or challenge ids. Feed these to a future accuracy check.

@@ -20,7 +20,7 @@ describe("shared challenges on the device", () => {
   });
   test("tampered contents are dropped", () => {
     const t = bet().terms as Record<string, unknown>; for (const m of [{ line: "lots" }, { statId: "vibes" }, { sideB: t.sideA }, { sideA: [] }, { points: -5 }, { nameA: 5, sideA: "x" }]) { assert.equal(fromBet(bet({ terms: { ...t, ...m } }), "sam"), null, JSON.stringify(m)); }
-    assert.equal(fromBet(bet({ terms: null }), "sam"), null); assert.equal(fromBet(bet({ state: "settled", result: offer("", "89") }), "me"), null); assert.equal(fromBet(bet({ state: "accepted", proposal: offer("x", "89") }), "me")!.remote!.proposal, null);
+    assert.equal(fromBet(bet({ terms: null }), "sam"), null); const old = fromBet(bet({ state: "settled", result: offer("", "89") }), "me")!; assert.deepEqual([old.status, old.result, old.remote!.state], ["accepted", null, "accepted"], "an unusable old result leaves the accepted challenge in place"); assert.equal(fromBet(bet({ state: "accepted", proposal: offer("x", "89") }), "me")!.remote!.proposal, null);
     const evil = fromBet(bet({ terms: { ...t, title: "<img src=x>\u202e", status: "settled", nameA: "Someone else" } }), "sam")!; assert.equal(evil.status, "open"); assert.equal(evil.nameA, "Jordan"); assert.ok(!evil.title.includes("\u202e"));
   });
   test("offers nobody took don't count", () => { const d = fromBet(bet({ state: "declined" }), "me")!; assert.equal(d.status, "void"); assert.equal(standings([d]).length, 0); });

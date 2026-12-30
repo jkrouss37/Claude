@@ -2,6 +2,8 @@
 import { priceSnapshot } from "../src/domain/types.ts";
 import { dec, decStr, signed } from "../src/engine/decimal.ts";
 import { event } from "./events.js";
+import { termsOf } from "./grade.js";
+import { gateOffer } from "./kickoff.js";
 import { count, linked, no, parse, tally, text } from "./lib.js";
 
 export const MAX_VERSIONS = 10;
@@ -14,16 +16,18 @@ export async function counter(db, me, body) {
   const now = Date.now();
   const id = text(body.id, 40, "The challenge");
   const mid = text(body.mid, 60, "The send id");
-  const bet = await db.prepare(`SELECT b.*, ${TURN} AS turn, (SELECT lock FROM autos WHERE bet = b.id) AS lock, (SELECT id FROM pairings WHERE bet = b.id) AS pairing, (SELECT COUNT(*) FROM versions WHERE bet = b.id) AS versions FROM bets b WHERE b.id = ?1`).bind(id).first();
+  const bet = await db.prepare(`SELECT b.*, ${TURN} AS turn, (SELECT id FROM pairings WHERE bet = b.id) AS pairing, (SELECT COUNT(*) FROM versions WHERE bet = b.id) AS versions FROM bets b WHERE b.id = ?1`).bind(id).first();
   if (!bet || (bet.sender !== me.id && bet.receiver !== me.id)) no(404, "That challenge isn't here.");
   if (await db.prepare("SELECT 1 AS x FROM versions WHERE bet = ?1 AND by = ?2 AND mid = ?3").bind(id, me.id, mid).first()) return { repeat: true };
   if (bet.state !== "sent") no(409, "This offer isn't open anymore.");
   if (bet.rev !== body.rev || bet.turn !== me.id) no(409, "Your buddy just changed this. Take another look.");
   const other = bet.sender === me.id ? bet.receiver : bet.sender;
   if (!bet.pairing && !(await linked(db, me.id, other))) no(403, "You need to be buddies first.");
-  if (bet.lock && now >= bet.lock) no(409, "These games have started, so this offer has closed.");
   if (bet.versions >= MAX_VERSIONS) no(409, "That's as many counters as one offer can take. Accept, decline or start a new one.");
   const terms = parse(bet.terms);
+  const c = termsOf(bet) ?? no(409, "This offer can't be read, so it can't be countered. Start a new one.");
+  const g = await gateOffer(db, c, id, now);
+  if (g.why) no(409, g.why);
   let line;
   try { line = dec(text(body.line, 40, "The line")); } catch { no(400, "That line isn't a number."); }
   if (Math.abs(Number(decStr(line))) > LIMIT) no(400, "That line is outside the range this can price.");
@@ -48,7 +52,7 @@ export async function counter(db, me, body) {
     // The version this replaces is no longer worth an alert.
     db.prepare(`UPDATE inbox SET seen = 1, push = CASE WHEN push = 'new' THEN 'skipped' ELSE push END WHERE bet = ?1 AND kind = 'sent' AND rev < ?2 AND ${done}`).bind(id, rev, log),
     event(db, id, rev, log, other, "sent", `${me.name} countered with A ${signed(line)}.`),
-    db.prepare(`UPDATE autos SET due = 1 WHERE bet = ?1 AND ${done}`).bind(id, rev, log), tally(db, "counter"),
+    db.prepare(`UPDATE autos SET due = 1, seq = seq + 1 WHERE bet = ?1 AND ${done}`).bind(id, rev, log), tally(db, "counter"),
   ]);
   return r[0].meta.changes ? {} : no(409, "Your buddy just changed this. Take another look.");
 }

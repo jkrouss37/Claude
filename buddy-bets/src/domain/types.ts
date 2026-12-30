@@ -108,6 +108,8 @@ export const remote = obj({
   id, rev: int(1, 1e9), buddyId: id, buddy: str(20, 1), mine: oneOf(["A", "B"]), sentByMe: bool, state: oneOf(["sent", "accepted", "declined", "cancelled", "settled", "void"]),
   /** Open offers: is it your turn to answer? Null means the receiver answers, as before counteroffers. */
   myTurn: withDefault(nullable(bool), () => null),
+  /** Open offers: the first kickoff involved, when the server knows it. */
+  closes: withDefault(nullable(num(0, 1e14)), () => null),
   counter: withDefault(nullable(obj({ line: decimalText, points: int(0, 1e6), pA: withDefault(nullable(num(0, 1)), () => null), pB: withDefault(nullable(num(0, 1)), () => null), pPush: withDefault(nullable(num(0, 1)), () => null), n: int(1, 99) })), () => null),
   league: withDefault(nullable(str(40)), () => null), proposal: nullable(remoteOffer), track: withDefault(nullable(trackView), () => null),
 });

@@ -11,13 +11,15 @@ import { useTask } from "./Buddies.tsx";
 
 const HOURS = 3600e3;
 export const at = (n: number): string => when(new Date(n).toISOString());
-export const closed = (c: Challenge): boolean => c.remote?.state === "sent" && !!c.remote.track && c.remote.track.lock <= Date.now();
+/** When an open offer stops being open. Known for hand-settled ones too, if the server found the games. */
+export const closesAt = (c: Challenge): number | null => c.remote?.closes ?? c.remote?.track?.lock ?? null;
+export const closed = (c: Challenge): boolean => { const n = closesAt(c); return c.remote?.state === "sent" && n !== null && n <= Date.now(); };
 
 /** Short words for where an automatic challenge stands. */
 export function trackLabel(c: Challenge): string {
+  if (closed(c)) return "Closed";
   const t = c.remote?.track;
-  if (!t) return "";
-  if (c.remote!.state === "sent") return closed(c) ? "Closed" : "";
+  if (!t || c.remote!.state === "sent") return "";
   if (c.remote!.state === "accepted") return { scheduled: "Scheduled", live: "In play", awaiting: "Awaiting stats", ready: "Awaiting stats", review: "Needs review", provisional: "", final: "" }[t.state];
   if (c.remote!.state === "settled") return t.state === "provisional" ? "Provisional" : t.state === "review" ? "Needs review" : "Final";
   return "";
@@ -25,8 +27,9 @@ export function trackLabel(c: Challenge): string {
 /** One line for lists. */
 export function trackLine(c: Challenge): string {
   const t = c.remote?.track;
+  const n = closesAt(c);
+  if (c.remote?.state === "sent") return closed(c) ? "The games have started, so this offer has closed" : n === null ? "" : `Answer by ${at(n)}`;
   if (!t || !c.remote) return "";
-  if (c.remote.state === "sent") return closed(c) ? "The games have started, so this offer has closed" : `Answer by ${at(t.lock)}`;
   if (c.remote.state !== "accepted") return "";
   if (t.state === "scheduled") return `Locks ${at(t.lock)}, then settles itself`;
   if (t.state === "review") return "Needs a look from you both";
@@ -47,11 +50,12 @@ export function Progress({ c }: { c: Challenge }) {
   const t = r.track;
   const { offline, features } = useSocial();
   const task = useTask();
-  if (!t) return features.includes("scoring") && ["sent", "accepted"].includes(r.state) ? <p className="hint">This one is settled by hand. Enter the final stats when the games end, and {r.buddy} confirms them.</p> : null;
+  if (closed(c)) return <p className="hint">The first game has started, so this offer can't be accepted anymore.</p>;
+  if (!t) return features.includes("scoring") && ["sent", "accepted"].includes(r.state) ? <p className="hint">This one is settled by hand. Enter the final stats when the games end, and {r.buddy} confirms them.{r.state === "sent" && r.closes ? ` The offer is open until the first kickoff, ${at(r.closes)}.` : ""}</p> : null;
   const u = getStat(c.statId).unit;
   const started = t.lock <= Date.now();
   const stale = started && r.state === "accepted" && !!t.updated && Date.now() - Date.parse(t.updated) > 12 * HOURS;
-  if (r.state === "sent") return <p className="hint">{closed(c) ? "The first game has started, so this offer can't be accepted anymore." : `Open until the first kickoff, ${at(t.lock)}. After that it settles itself from final NFL stats.`} If a game is moved or a player has no stat line, you'll both be asked instead.</p>;
+  if (r.state === "sent") return <p className="hint">{`Open until the first kickoff, ${at(closesAt(c) ?? t.lock)}. After that it settles itself from final NFL stats.`} If a game is moved or a player has no stat line, you'll both be asked instead.</p>;
   if (!["accepted", "settled"].includes(r.state)) return null;
   const rows = (ps: ChallengePlayer[], k: "a" | "b") => <ul className={k}>{ps.map((p) => { const v = playerTotal(c, t, p); return <li key={p.id}><span>{p.name}</span><b>{v === null ? "–" : v}</b></li>; })}</ul>;
   const moved = t.suggest && Object.keys(t.suggest).length > 0;

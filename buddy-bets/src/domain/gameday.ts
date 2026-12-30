@@ -22,7 +22,7 @@ export function toRow(c: Challenge, me: string): DayRow | null {
   const won = c.result && c.result.outcome !== "push" ? c.result.outcome === r.mine : null;
   return {
     id: c.id, rev: r.rev, season: c.season, week: c.week, demo: c.demo, participants: [me, r.buddyId], status, awaiting: r.state === "sent" ? (myTurn(c) ? me : r.buddyId) : null,
-    lockAt: t ? t.lock : NaN, statUpdatedAt: t?.updated ? Date.parse(t.updated) : NaN, updatedAt: Date.parse(c.updatedAt), review: t?.state === "review", corrected: c.audit.some((a) => a.type === "auto-correct") || c.audit.filter((a) => a.type === "confirm-result" || a.type === "auto-result").length > 1,
+    lockAt: (r.state === "sent" ? r.closes : null) ?? t?.lock ?? NaN, statUpdatedAt: t?.updated ? Date.parse(t.updated) : NaN, updatedAt: Date.parse(c.updatedAt), review: t?.state === "review", corrected: c.audit.some((a) => a.type === "auto-correct") || c.audit.filter((a) => a.type === "confirm-result" || a.type === "auto-result").length > 1,
     outcome: c.result ? (c.result.outcome === "push" ? "push" : "win") : null, winnerId: won === null ? null : won ? me : r.buddyId, viewerPoints: won === null ? 0 : won ? c.points : -c.points, c,
   };
 }

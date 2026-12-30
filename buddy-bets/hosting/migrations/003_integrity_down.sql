@@ -1,0 +1,2 @@
+ALTER TABLE autos DROP COLUMN seq;
+ALTER TABLE autos DROP COLUMN finalized;

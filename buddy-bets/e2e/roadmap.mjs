@@ -76,6 +76,7 @@ export async function roadmap(k) {
   });
 
   await check("alerts: inbox, turning them on, a real encrypted push, tapping it, signing out", async () => {
+    await feed();
     const { p: a } = await join(N("Tia")); const { p: b } = await join(N("Uma"), await inviteUrl(a)); await btn(a, "Close").click(); await wake(a);
     // The browser's own push service can't be reached here, so its subscription is replaced by one that points at a local box.
     await b.context().grantPermissions(["notifications"], { origin: URL_ });  await b.reload(); await linked(b, N("Tia")).waitFor();
@@ -183,5 +184,13 @@ export async function roadmap(k) {
     await at(a, "home"); await btn(a, `You and ${N("Vic")}`).click(); await a.getByText("Points between you", { exact: true }).waitFor(); await a.locator("dialog").getByText(/provisional result isn't counted/).waitFor(); assert.deepEqual(await a.evaluate(audit), []); await snap(a, "phone-rivalry.png"); await btn(a, "Rematch").click(); await a.waitForFunction(() => /#(builder|quick)/.test(location.hash)); assert.equal(await a.evaluate(() => JSON.parse(localStorage.getItem("buddy-bets.state")).challenges.length), 1, "a rematch is only a draft");
     // August comes round: nothing carries over unless it's ticked, and sharing stops.
     await a.clock.install({ time: new Date("2027-08-20T12:00:00Z") }); await at(a, "home"); await a.reload(); await btn(a, "Set up 2027").click(); assert.deepEqual(await a.evaluate(audit), []); await snap(a, "phone-season.png"); await btn(a, "Start 2027 and add a team").click(); await a.waitForFunction(() => location.hash === "#rosters"); await a.waitForFunction(() => JSON.parse(localStorage.getItem("buddy-bets.state")).season === 2027); const s = await a.evaluate(() => JSON.parse(localStorage.getItem("buddy-bets.state"))); assert.deepEqual([s.season, s.week, s.rosterA, s.rosters[0].season, s.challenges.length], [2027, 1, null, 2026, 1]); await wake(b); await at(b, "buddies"); await b.getByText(`Waiting for ${N("Una")} to share a team.`).waitFor();
+  });
+
+  await check("a game that's begun: both see the offer close, and a new one is refused with the draft kept", async () => {
+    await feed(); const { a, b } = await pairOf("Ivy", "Max");
+    const build = async () => { await at(a, "buddies"); await btn(a, "Compare teams").click(); await k.priced(a); await btn(a, "Yards", true).click(); await a.locator(".matchup").first().click(); await setLine(a, "3.5"); await review(a); await btn(a, `Send to ${N("Max")}`).click(); };
+    await build(); await a.getByText(/to answer/).first().waitFor(); await wake(b); await at(b, "home"); await btn(b, "Review offer").click(); await btn(b, "Accept", true).waitFor();
+    await feed(await played("begun", { "Ja'Marr Chase": 80 })); await btn(b, "Accept", true).click(); await b.getByText(/game has already started, so it's too late for this challenge/).waitFor(); const why = await b.locator(".err").first().innerText(); assert.deepEqual(await b.evaluate(audit), []); await snap(b, "phone-too-late.png");
+    await build(); await a.getByText(/game has already started, so it's too late for this challenge/).waitFor(); assert.ok((await a.locator("dialog").innerText()).includes(why.trim().split(".")[0])); assert.match(await a.locator("dialog").innerText(), /your draft is saved/); await a.waitForFunction(() => { const s = JSON.parse(localStorage.getItem("buddy-bets.state")).challenges; return s.filter((c) => c.remote).length === 1 && s.filter((c) => !c.remote).length === 1; });
   });
 }

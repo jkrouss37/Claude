@@ -5,7 +5,7 @@ import { decStr } from "../engine/decimal.ts";
 /** A shared challenge as the server sends it. Nothing in `terms` is trusted yet. */
 export interface Bet {
   id: string; sender: string; receiver: string; senderName: string; receiverName: string; side: "A" | "B"; state: Remote["state"]; rev: number; created: number; updated: number;
-  terms: unknown; proposal: Offer | null; result: Offer | null; log: { at: number; by: string; type: string; note?: string }[]; track?: unknown; league?: string; turn?: string; counter?: unknown;
+  terms: unknown; proposal: Offer | null; result: Offer | null; log: { at: number; by: string; type: string; note?: string }[]; track?: unknown; league?: string; turn?: string; counter?: unknown; closes?: number;
 }
 export interface Offer { kind: "result" | "void"; by: string; at: number; lines?: unknown; source?: unknown; reason?: unknown }
 
@@ -39,7 +39,7 @@ export function fromBet(b: Bet, me: string): Challenge | null {
       audit: b.log.map((l) => ({ at: at(l.at), type: l.type, note: typeof l.note === "string" ? l.note : `${l.by} ${SAID[l.type] ?? l.type}.` })),
       remote: {
         id: b.id, rev: b.rev, buddyId: sentByMe ? b.receiver : b.sender, buddy: sentByMe ? b.receiverName : b.senderName, mine: sentByMe ? b.side : theirs, sentByMe, state: b.state,
-        proposal: offer, track: progress, league: b.league ?? null, myTurn: b.turn ? b.turn === me : null, counter: b.counter ?? null,
+        proposal: offer, track: progress, league: b.league ?? null, myTurn: b.turn ? b.turn === me : null, counter: b.counter ?? null, closes: b.closes ?? null,
       },
     });
     if (base.remote?.proposal?.kind === "result" && !tally(base, base.remote.proposal.lines).ok) base.remote.proposal = null;
@@ -48,8 +48,9 @@ export function fromBet(b: Bet, me: string): Challenge | null {
     if (b.state === "declined" || b.state === "cancelled") return consistent({ ...base, status: "void", voidReason: b.state === "declined" ? `${b.log.findLast((l) => l.type === "decline")?.by ?? b.receiverName} declined` : "Taken back before it was accepted" });
     if (b.state === "void") return consistent({ ...base, status: "void", voidReason: (typeof b.result?.reason === "string" && b.result.reason.slice(0, 200).trim()) || "Both agreed to void it" });
     const lines = b.result!.lines as Record<string, FinalLine>;
-    const t = tally(base, lines);
-    if (!t.ok) return null;
+    const t = tally(base, lines ?? {});
+    // An old record without a usable score: the challenge still stands and still needs a result. Nothing is made up.
+    if (!t.ok) return consistent({ ...base, status: "accepted", remote: { ...base.remote!, state: "accepted" } });
     const r = result({ lines, totalA: decStr(t.A), totalB: decStr(t.B), outcome: t.outcome, source: b.result!.source || "Entered by hand", enteredAt: at(b.result!.at) });
     return consistent({ ...base, result: r, status: t.outcome === "push" ? "push" : "settled" });
   } catch { return null; }
@@ -61,6 +62,9 @@ export function mergeBets(cs: Challenge[], incoming: Challenge[], full: boolean)
   const kept = cs.filter((c) => !c.remote || !full || by.has(c.id)).map((c) => { const n = by.get(c.id); by.delete(c.id); return n ?? c; });
   return [...[...by.values()].sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1)), ...kept];
 }
+
+/** Once every page is in: drop shared challenges the server no longer has. `seen` holds server ids. */
+export const dropMissing = (cs: Challenge[], seen: Set<string>): Challenge[] => { const out = cs.filter((c) => !c.remote || seen.has(c.id.replace(/^net-/, ""))); return out.length === cs.length ? cs : out; };
 
 /** Is this one waiting on you? */
 export const myTurn = (c: Challenge): boolean => c.remote?.state === "sent" && (c.remote.myTurn ?? !c.remote.sentByMe);

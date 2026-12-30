@@ -11,7 +11,7 @@ const people = async (db, id) => (await db.prepare("SELECT user, name, state, jo
 const byCode = async (db, code, now) => (await db.prepare("SELECT l.id, l.name, u.name AS boss FROM leagues l JOIN users u ON u.id = l.boss WHERE l.invite = ?1 AND l.invite_until > ?2").bind(plain(code), now).first()) ?? no(404, "That league invite has expired or been replaced. Ask for a new one.");
 const year = (v) => (Number.isInteger(v) && v >= 2020 && v <= 2100 ? v : no(400, "Choose a season."));
 
-const RESULTS = `SELECT p.*, b.state AS betState, b.sender, b.receiver, b.side, b.result, b.terms, x.state AS autoState,
+const RESULTS = `SELECT p.*, b.state AS betState, b.sender, b.receiver, b.side, b.result, b.terms, x.state AS autoState, x.finalized,
   (SELECT outcome FROM ledger g WHERE g.bet = p.bet ORDER BY n DESC LIMIT 1) AS outcome, (SELECT a FROM ledger g WHERE g.bet = p.bet ORDER BY n DESC LIMIT 1) AS ta, (SELECT b FROM ledger g WHERE g.bet = p.bet ORDER BY n DESC LIMIT 1) AS tb
   FROM pairings p LEFT JOIN bets b ON b.id = p.bet LEFT JOIN autos x ON x.bet = p.bet`;
 /** What a league member may see of a matchup: who, where it stands and the score. Never the rosters behind it. */
@@ -28,7 +28,7 @@ export function standing(p) {
   const winner = p.outcome === "push" ? "push" : p.outcome === "A" ? sideA : p.outcome === "B" ? sideB : null;
   const byHand = parse(p.result)?.by !== "auto";
   const mine = p.a === sideA;
-  return { ...base, state: "settled", bet: p.bet, winner, final: byHand || p.autoState === "final", scoreA: mine ? p.ta : p.tb, scoreB: mine ? p.tb : p.ta, line: parse(p.terms)?.line ?? "0", lineOn: mine ? "a" : "b" };
+  return { ...base, state: "settled", bet: p.bet, winner, final: byHand || p.autoState === "final" || (p.finalized ?? null) !== null, scoreA: mine ? p.ta : p.tb, scoreB: mine ? p.tb : p.ta, line: parse(p.terms)?.line ?? "0", lineOn: mine ? "a" : "b" };
 }
 
 export const openLeagueCalls = { async league_peek(db, body) { const l = await byCode(db, body.code, Date.now()); return { name: l.name, boss: l.boss }; } };
