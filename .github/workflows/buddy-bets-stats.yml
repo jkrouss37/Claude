@@ -29,3 +29,8 @@ jobs:
           git add -A
           git -c user.name="Buddy Bets stats" -c user.email="noreply@github.com" commit -qm "Stats $(date -u +%FT%TZ)"
           git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" buddy-bets-stats
+      # A failed run emails the repository owner, so this is the alarm. Needs the release that adds /api/health.
+      - name: Check that results are keeping up
+        run: |
+          curl -sf --retry 3 -X POST -H "content-type: application/json" -d "{}" https://buddy-bets.jkrouss37-ai-tools.workers.dev/api/health | tee health.json
+          jq -e .ok health.json
