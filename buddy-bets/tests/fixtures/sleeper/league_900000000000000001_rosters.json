@@ -1,0 +1,69 @@
+[
+ {
+  "roster_id": 1,
+  "owner_id": "100000000000000001",
+  "league_id": "900000000000000001",
+  "co_owners": null,
+  "starters": [
+   "4984",
+   "8138",
+   "7564",
+   "6786",
+   "8130",
+   "0",
+   "11533",
+   "DET"
+  ],
+  "reserve": [
+   "3198"
+  ],
+  "taxi": null,
+  "players": [
+   "4984",
+   "8138",
+   "7564",
+   "6786",
+   "8130",
+   "11533",
+   "DET",
+   "9493",
+   "3198",
+   "999999"
+  ],
+  "settings": {}
+ },
+ {
+  "roster_id": 2,
+  "owner_id": "100000000000000002",
+  "league_id": "900000000000000001",
+  "co_owners": [
+   "100000000000000001"
+  ],
+  "starters": [
+   "4881",
+   "9509",
+   "6794",
+   "7547"
+  ],
+  "reserve": null,
+  "taxi": null,
+  "players": [
+   "4881",
+   "9509",
+   "6794",
+   "7547"
+  ],
+  "settings": {}
+ },
+ {
+  "roster_id": 3,
+  "owner_id": null,
+  "league_id": "900000000000000001",
+  "co_owners": null,
+  "starters": [],
+  "reserve": null,
+  "taxi": null,
+  "players": null,
+  "settings": {}
+ }
+]

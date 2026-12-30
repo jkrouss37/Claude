@@ -1,0 +1,293 @@
+{
+ "model": "buddybets-sim 1.0",
+ "code": "d01c301590834ce1",
+ "label": "Exploratory. Rebuilt from final stats, not from forecasts saved before each game.",
+ "files": [
+  {
+   "season": 2023,
+   "role": "never seen",
+   "sha256": "22090e8576530480",
+   "lastWeek": 18
+  },
+  {
+   "season": 2024,
+   "role": "never seen",
+   "sha256": "ddbc59749c5573ee",
+   "lastWeek": 18
+  },
+  {
+   "season": 2026,
+   "role": "checked while spreads were being set",
+   "sha256": "e964949e41275294",
+   "lastWeek": 16
+  }
+ ],
+ "weeks": "5 to 18",
+ "draws": 10000,
+ "skipped": {
+  "Had an estimate but no stat line (void in the app)": 2152,
+  "Too few earlier games for an estimate": 4055,
+  "Engine declined to price": 0
+ },
+ "headline": {
+  "n": 2338,
+  "pushes": 41,
+  "expectedPushes": 42.8,
+  "brier": 0.3887,
+  "brierRecent": 0.4186,
+  "brierCoin": 0.5175,
+  "betterThanRecent": [
+   0.0228,
+   0.037
+  ],
+  "logLoss": 0.5791,
+  "logLossRecent": 0.6343,
+  "winBrier": 0.1912,
+  "lean": 0.006,
+  "spread": 1.008
+ },
+ "bands": [
+  {
+   "from": 0.5,
+   "to": 0.55,
+   "n": 279,
+   "said": 0.506,
+   "won": 0.527,
+   "give": 0.049
+  },
+  {
+   "from": 0.55,
+   "to": 0.6,
+   "n": 72,
+   "said": 0.594,
+   "won": 0.486,
+   "give": 0.097
+  },
+  {
+   "from": 0.6,
+   "to": 0.7,
+   "n": 690,
+   "said": 0.634,
+   "won": 0.642,
+   "give": 0.03
+  },
+  {
+   "from": 0.7,
+   "to": 0.8,
+   "n": 521,
+   "said": 0.723,
+   "won": 0.727,
+   "give": 0.032
+  },
+  {
+   "from": 0.8,
+   "to": 0.9,
+   "n": 672,
+   "said": 0.852,
+   "won": 0.845,
+   "give": 0.023
+  },
+  {
+   "from": 0.9,
+   "to": 1,
+   "n": 63,
+   "said": 0.951,
+   "won": 0.968,
+   "give": 0.036
+  }
+ ],
+ "groups": [
+  {
+   "id": "recv",
+   "name": "Receiving yards, 1v1",
+   "n": 336,
+   "pushes": 0,
+   "expectedPushes": 0.6,
+   "brier": 0.4058,
+   "brierRecent": 0.4518,
+   "brierCoin": 0.5,
+   "betterThanRecent": [
+    0.0309,
+    0.0612
+   ],
+   "logLoss": 0.5925,
+   "logLossRecent": 0.6729,
+   "winBrier": 0.2029,
+   "lean": 0.001,
+   "spread": 0.968
+  },
+  {
+   "id": "rush",
+   "name": "Rushing yards, 1v1",
+   "n": 336,
+   "pushes": 0,
+   "expectedPushes": 0.6,
+   "brier": 0.3855,
+   "brierRecent": 0.4126,
+   "brierCoin": 0.5,
+   "betterThanRecent": [
+    0.019,
+    0.035
+   ],
+   "logLoss": 0.5722,
+   "logLossRecent": 0.6154,
+   "winBrier": 0.1928,
+   "lean": 0.039,
+   "spread": 0.96
+  },
+  {
+   "id": "pass",
+   "name": "Passing yards, 1v1",
+   "n": 335,
+   "pushes": 0,
+   "expectedPushes": 0.2,
+   "brier": 0.3965,
+   "brierRecent": 0.4204,
+   "brierCoin": 0.5,
+   "betterThanRecent": [
+    0.0002,
+    0.0479
+   ],
+   "logLoss": 0.5821,
+   "logLossRecent": 0.6385,
+   "winBrier": 0.1982,
+   "lean": -0.07,
+   "spread": 1.02
+  },
+  {
+   "id": "fantasy",
+   "name": "Fantasy points (PPR), 1v1",
+   "n": 336,
+   "pushes": 0,
+   "expectedPushes": 0.9,
+   "brier": 0.4015,
+   "brierRecent": 0.4272,
+   "brierCoin": 0.5,
+   "betterThanRecent": [
+    0.0015,
+    0.0504
+   ],
+   "logLoss": 0.5925,
+   "logLossRecent": 0.6549,
+   "winBrier": 0.2007,
+   "lean": 0.003,
+   "spread": 1.004
+  },
+  {
+   "id": "td",
+   "name": "Touchdowns, 1v1",
+   "n": 336,
+   "pushes": 41,
+   "expectedPushes": 39.9,
+   "brier": 0.3557,
+   "brierRecent": 0.3799,
+   "brierCoin": 0.622,
+   "betterThanRecent": [
+    0.0054,
+    0.0458
+   ],
+   "logLoss": 0.5688,
+   "logLossRecent": 0.6149,
+   "winBrier": 0.1513,
+   "lean": 0.043,
+   "spread": 0.958
+  },
+  {
+   "id": "multi",
+   "name": "Receiving yards, 2v1 and 2v2",
+   "n": 336,
+   "pushes": 0,
+   "expectedPushes": 0.4,
+   "brier": 0.3885,
+   "brierRecent": 0.4014,
+   "brierCoin": 0.5,
+   "betterThanRecent": [
+    0.0043,
+    0.0215
+   ],
+   "logLoss": 0.5743,
+   "logLossRecent": 0.5941,
+   "winBrier": 0.1942,
+   "lean": 0.043,
+   "spread": 1.09
+  },
+  {
+   "id": "same",
+   "name": "Same game, passer and receiver pairs (PPR)",
+   "n": 323,
+   "pushes": 0,
+   "expectedPushes": 0.1,
+   "brier": 0.3874,
+   "brierRecent": 0.4372,
+   "brierCoin": 0.5,
+   "betterThanRecent": [
+    0.0344,
+    0.0678
+   ],
+   "logLoss": 0.5707,
+   "logLossRecent": 0.6498,
+   "winBrier": 0.1937,
+   "lean": -0.019,
+   "spread": 1.043
+  }
+ ],
+ "seasons": [
+  {
+   "season": 2023,
+   "role": "never seen",
+   "n": 1169,
+   "pushes": 27,
+   "expectedPushes": 24,
+   "brier": 0.3876,
+   "brierRecent": 0.4185,
+   "brierCoin": 0.5231,
+   "betterThanRecent": [
+    0.0228,
+    0.0389
+   ],
+   "logLoss": 0.5787,
+   "logLossRecent": 0.6303,
+   "winBrier": 0.1909,
+   "lean": 0.01,
+   "spread": 1.024
+  },
+  {
+   "season": 2024,
+   "role": "never seen",
+   "n": 1169,
+   "pushes": 14,
+   "expectedPushes": 18.8,
+   "brier": 0.3898,
+   "brierRecent": 0.4186,
+   "brierCoin": 0.512,
+   "betterThanRecent": [
+    0.018,
+    0.0401
+   ],
+   "logLoss": 0.5794,
+   "logLossRecent": 0.6383,
+   "winBrier": 0.1915,
+   "lean": 0.002,
+   "spread": 0.991
+  },
+  {
+   "season": 2026,
+   "role": "checked while spreads were being set",
+   "n": 997,
+   "pushes": 16,
+   "expectedPushes": 16.8,
+   "brier": 0.3757,
+   "brierRecent": 0.3895,
+   "brierCoin": 0.516,
+   "betterThanRecent": [
+    0.0034,
+    0.0246
+   ],
+   "logLoss": 0.5653,
+   "logLossRecent": 0.5954,
+   "winBrier": 0.1849,
+   "lean": 0.011,
+   "spread": 0.98
+  }
+ ]
+}

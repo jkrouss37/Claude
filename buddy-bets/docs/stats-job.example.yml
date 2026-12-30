@@ -1,0 +1,26 @@
+# Example only. It does nothing here. Copy it to .github/workflows/ on the default branch to use it,
+# and add a repository secret named BUDDY_INGEST_SECRET that matches the Worker's INGEST_SECRET.
+name: Buddy Bets stats
+on:
+  workflow_dispatch:
+  schedule:
+    # Hourly on game days and the morning after, then twice a day for corrections. Times are UTC.
+    - cron: "17 * * 9-12,1,2 0,1,2,5"
+    - cron: "17 9,18 * 9-12,1,2 3,4,6"
+permissions:
+  contents: read
+concurrency: buddy-bets-stats
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: buddy-bets-roadmap }
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
+      - run: node --experimental-strip-types scripts/ingest.ts
+        working-directory: buddy-bets
+        env:
+          SITE_URL: https://buddy-bets.jkrouss37-ai-tools.workers.dev
+          INGEST_SECRET: ${{ secrets.BUDDY_INGEST_SECRET }}

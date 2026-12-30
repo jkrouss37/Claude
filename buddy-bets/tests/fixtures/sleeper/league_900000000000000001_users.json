@@ -1,0 +1,14 @@
+[
+ {
+  "user_id": "100000000000000001",
+  "display_name": "TestManager",
+  "metadata": {
+   "team_name": "Fixture Falcons"
+  }
+ },
+ {
+  "user_id": "100000000000000002",
+  "display_name": "OtherManager",
+  "metadata": {}
+ }
+]

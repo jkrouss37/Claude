@@ -1,0 +1,12 @@
+[
+ {
+  "league_id": "900000000000000001",
+  "name": "Fixture League",
+  "season": "2026",
+  "sport": "nfl",
+  "status": "in_season",
+  "season_type": "regular",
+  "total_rosters": 3,
+  "previous_league_id": null
+ }
+]

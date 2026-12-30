@@ -1,0 +1,1 @@
+A made-up league in the shape Sleeper documents (https://docs.sleeper.com), checked against the field names its API returned for the example league on that page. Player ids are real, people and leagues aren't.

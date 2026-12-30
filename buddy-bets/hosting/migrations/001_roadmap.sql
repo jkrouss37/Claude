@@ -1,0 +1,31 @@
+-- Adds tables only. Nothing existing is changed, so the earlier Worker keeps running on the same database.
+-- Undo: 001_roadmap_down.sql drops exactly these tables.
+CREATE TABLE IF NOT EXISTS shares (owner TEXT NOT NULL, buddy TEXT NOT NULL, roster TEXT NOT NULL, scope TEXT NOT NULL, rev INTEGER NOT NULL, active INTEGER NOT NULL, updated INTEGER NOT NULL, PRIMARY KEY (owner, buddy, roster));
+CREATE INDEX IF NOT EXISTS shares_buddy ON shares (buddy, active);
+CREATE TABLE IF NOT EXISTS teams (owner TEXT NOT NULL, id TEXT NOT NULL, rev INTEGER NOT NULL, hash TEXT NOT NULL, body TEXT NOT NULL, updated INTEGER NOT NULL, PRIMARY KEY (owner, id));
+CREATE TABLE IF NOT EXISTS wants (asker TEXT NOT NULL, owner TEXT NOT NULL, state TEXT NOT NULL, created INTEGER NOT NULL, PRIMARY KEY (asker, owner));
+CREATE INDEX IF NOT EXISTS wants_owner ON wants (owner);
+CREATE TABLE IF NOT EXISTS mids (user TEXT NOT NULL, mid TEXT NOT NULL, bet TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (user, mid));
+CREATE TABLE IF NOT EXISTS games (id TEXT PRIMARY KEY, season INTEGER NOT NULL, week INTEGER NOT NULL, kickoff INTEGER NOT NULL, status TEXT NOT NULL, as_of INTEGER NOT NULL, hash TEXT NOT NULL, rev INTEGER NOT NULL, source TEXT NOT NULL, body TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS games_week ON games (season, week);
+CREATE TABLE IF NOT EXISTS autos (bet TEXT PRIMARY KEY, players TEXT NOT NULL, lock INTEGER NOT NULL, state TEXT NOT NULL, track TEXT NOT NULL, due INTEGER NOT NULL, final_at INTEGER, scoring INTEGER NOT NULL, updated INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS autos_due ON autos (due, updated);
+CREATE TABLE IF NOT EXISTS auto_games (game TEXT NOT NULL, bet TEXT NOT NULL, PRIMARY KEY (game, bet));
+CREATE INDEX IF NOT EXISTS auto_games_bet ON auto_games (bet);
+CREATE TABLE IF NOT EXISTS ledger (bet TEXT NOT NULL, n INTEGER NOT NULL, kind TEXT NOT NULL, outcome TEXT NOT NULL, a TEXT, b TEXT, was TEXT, lines TEXT, source TEXT NOT NULL, reason TEXT NOT NULL, games TEXT, scoring INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (bet, n));
+CREATE TABLE IF NOT EXISTS inbox (id TEXT PRIMARY KEY, user TEXT NOT NULL, bet TEXT NOT NULL, rev INTEGER NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL, at INTEGER NOT NULL, seen INTEGER NOT NULL DEFAULT 0, opened INTEGER, push TEXT NOT NULL DEFAULT 'new', next INTEGER NOT NULL DEFAULT 0, tries INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS inbox_user ON inbox (user, at);
+CREATE INDEX IF NOT EXISTS inbox_push ON inbox (push, next);
+CREATE INDEX IF NOT EXISTS inbox_bet ON inbox (bet);
+CREATE TABLE IF NOT EXISTS subs (endpoint TEXT PRIMARY KEY, user TEXT NOT NULL, session TEXT NOT NULL, p256dh TEXT NOT NULL, auth TEXT NOT NULL, created INTEGER NOT NULL, fails INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS subs_user ON subs (user);
+CREATE TABLE IF NOT EXISTS deliveries (inbox TEXT NOT NULL, endpoint TEXT NOT NULL, state TEXT NOT NULL, status INTEGER, at INTEGER NOT NULL, PRIMARY KEY (inbox, endpoint));
+CREATE TABLE IF NOT EXISTS prefs (user TEXT PRIMARY KEY, body TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS leagues (id TEXT PRIMARY KEY, name TEXT NOT NULL, season INTEGER NOT NULL, boss TEXT NOT NULL, invite TEXT, invite_until INTEGER, rules INTEGER NOT NULL, created INTEGER NOT NULL);
+CREATE UNIQUE INDEX IF NOT EXISTS leagues_invite ON leagues (invite);
+CREATE TABLE IF NOT EXISTS members (league TEXT NOT NULL, user TEXT NOT NULL, name TEXT NOT NULL, state TEXT NOT NULL, joined INTEGER NOT NULL, ended INTEGER, PRIMARY KEY (league, user));
+CREATE INDEX IF NOT EXISTS members_user ON members (user, state);
+CREATE TABLE IF NOT EXISTS rounds (league TEXT NOT NULL, season INTEGER NOT NULL, week INTEGER NOT NULL, stat TEXT NOT NULL, scoring TEXT, points INTEGER NOT NULL, lock INTEGER NOT NULL, created INTEGER NOT NULL, PRIMARY KEY (league, season, week));
+CREATE TABLE IF NOT EXISTS pairings (id TEXT PRIMARY KEY, league TEXT NOT NULL, season INTEGER NOT NULL, week INTEGER NOT NULL, a TEXT NOT NULL, b TEXT, state TEXT NOT NULL, bet TEXT, frozen TEXT, UNIQUE (league, season, week, a));
+CREATE INDEX IF NOT EXISTS pairings_bet ON pairings (bet);
+CREATE TABLE IF NOT EXISTS counters (k TEXT NOT NULL, day INTEGER NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (k, day));

@@ -1,0 +1,35 @@
+{
+ "league_id": "900000000000000001",
+ "name": "Fixture League",
+ "season": "2026",
+ "sport": "nfl",
+ "status": "in_season",
+ "season_type": "regular",
+ "total_rosters": 3,
+ "previous_league_id": null,
+ "roster_positions": [
+  "QB",
+  "RB",
+  "WR",
+  "WR",
+  "TE",
+  "FLEX",
+  "K",
+  "DEF",
+  "BN",
+  "BN",
+  "BN",
+  "BN"
+ ],
+ "scoring_settings": {
+  "rec": 0.5,
+  "pass_td": 6,
+  "pass_yd": 0.04,
+  "pass_int": -2,
+  "rush_yd": 0.1,
+  "rush_td": 6,
+  "rec_yd": 0.1,
+  "rec_td": 6,
+  "fum_lost": -2
+ }
+}
